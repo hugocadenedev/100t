@@ -215,6 +215,15 @@ export const adminProgramSubmissionReviewSchema = z.object({
   adminNotes: z.string().trim().optional(),
 });
 
+export const contactMessageSchema = z.object({
+  firstName: z.string().trim().min(2, "Le prénom est requis."),
+  lastName: z.string().trim().min(2, "Le nom est requis."),
+  email: z.email("Adresse email invalide.").transform((value) => value.toLowerCase()),
+  phone: z.string().trim().optional(),
+  subject: z.string().trim().min(3, "Le sujet est requis."),
+  message: z.string().trim().min(20, "Le message doit contenir au moins 20 caractères."),
+});
+
 export type ActionState = {
   status: "idle" | "success" | "error";
   message?: string;

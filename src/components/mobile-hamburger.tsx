@@ -3,7 +3,7 @@
 import { useState, useTransition, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
-import { Menu, X, LogOut, UserPlus, Info, User } from "lucide-react";
+import { Menu, X, LogOut, UserPlus, Info, User, Mail } from "lucide-react";
 import { logoutAction } from "@/lib/actions";
 
 type MobileHamburgerProps = {
@@ -26,6 +26,10 @@ export function MobileHamburger({ role }: MobileHamburgerProps) {
         </button>
       </div>
       <nav style={{ display: 'flex', flexDirection: 'column', gap: '4px', padding: '16px' }}>
+        <Link href="/contact" onClick={() => setOpen(false)}
+          style={{ display: 'flex', alignItems: 'center', gap: '12px', padding: '12px 16px', fontSize: '14px', fontWeight: 700, letterSpacing: '0.12em', textTransform: 'uppercase', color: '#e2e8f0', textDecoration: 'none' }}>
+          <Mail size={18} /> Contact
+        </Link>
         <Link href="/inscription?role=COACH" onClick={() => setOpen(false)}
           style={{ display: 'flex', alignItems: 'center', gap: '12px', padding: '12px 16px', fontSize: '14px', fontWeight: 700, letterSpacing: '0.12em', textTransform: 'uppercase', color: '#e2e8f0', textDecoration: 'none' }}>
           <UserPlus size={18} /> Candidature coach

@@ -6,7 +6,7 @@ import type { DifficultyValue, ProgramLevelValue } from "@/lib/domain";
 import { difficultyLabels, formatDate, formatDuration, getMonthUnlockDate, programLevelLabels } from "@/lib/utils";
 
 const difficultyColors: Record<DifficultyValue, string> = {
-  DEBUTANT: "bg-emerald-500/15 text-emerald-400 border-emerald-500/20",
+  DEBUTANT: "border-[#b7d94a]/45 bg-[#f2facf] text-[#6e8d18]",
   INTERMEDIAIRE: "bg-blue-500/15 text-blue-400 border-blue-500/20",
   AVANCE: "bg-orange-500/15 text-orange-400 border-orange-500/20",
   EXPERT: "bg-red-500/15 text-red-400 border-red-500/20",
@@ -36,6 +36,11 @@ const equipmentLabels: Record<string, string> = {
   trx: "TRX",
 };
 
+const accentTextClass = "text-[#76931f]";
+const accentMutedTextClass = "text-[#809c28]";
+const accentSoftBgClass = "bg-[#f0f8c9]";
+const accentSoftBorderClass = "border-[#c6de63]/45";
+
 export default async function ProgrammeDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const data = await getProgramPageData(id);
@@ -57,6 +62,15 @@ export default async function ProgrammeDetailPage({ params }: { params: Promise<
   const equipment = parseEquipment(program.submissionMeta?.equipment);
   const hasPdfs = program.monthlyPdfs.length > 0;
   const totalSessions = program.workoutSessions.length;
+  const totalProgramMonths = program.submissionMeta?.durationMonths ?? program.monthlyPdfs.length;
+  const monthlyPdfByMonth = new Map(program.monthlyPdfs.map((pdf) => [pdf.monthNumber, pdf]));
+  const monthlySlots = Array.from({ length: Math.max(totalProgramMonths, program.monthlyPdfs.length) }, (_, index) => {
+    const monthNumber = index + 1;
+    return {
+      monthNumber,
+      pdf: monthlyPdfByMonth.get(monthNumber) ?? null,
+    };
+  });
 
   const statsBar = [
     {
@@ -166,18 +180,41 @@ export default async function ProgrammeDetailPage({ params }: { params: Promise<
               <SectionLabel>
                 Contenu mensuel du programme
                 {canAccess && unlockedMonths !== null && (
-                  <span className="ml-2 rounded-full bg-[var(--accent)]/15 px-2.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--accent)]">
+                  <span className={`ml-2 rounded-full ${accentSoftBgClass} px-2.5 py-0.5 font-mono text-[10px] font-semibold ${accentTextClass}`}>
                     Mois {unlockedMonths} débloqué{unlockedMonths > 1 ? "s" : ""}
                   </span>
                 )}
               </SectionLabel>
               <p className="mb-4 text-sm leading-6 text-black/60">
-                Ce programme se déroule sur {program.submissionMeta?.durationMonths ?? program.monthlyPdfs.length} mois avec un nouveau contenu disponible chaque mois.
+                Ce programme se déroule sur {totalProgramMonths} mois avec un nouveau contenu disponible chaque mois.
               </p>
 
               {canAccess ? (
                 <div className="grid gap-3 sm:grid-cols-2">
-                  {program.monthlyPdfs.map((pdf) => {
+                  {monthlySlots.map(({ monthNumber, pdf }) => {
+                    if (!pdf) {
+                      return (
+                        <div
+                          key={`placeholder-${monthNumber}`}
+                          className="flex items-center gap-3 rounded-[14px] border border-black/8 bg-[#f3f3ee] p-4 opacity-80"
+                        >
+                          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-black/10 bg-white text-black/30">
+                            <svg viewBox="0 0 20 20" fill="currentColor" className="h-4 w-4">
+                              <path fillRule="evenodd" d="M4 4a2 2 0 012-2h4.586A2 2 0 0112 2.586L15.414 6A2 2 0 0116 7.414V16a2 2 0 01-2 2H6a2 2 0 01-2-2V4zm2 6a1 1 0 011-1h6a1 1 0 110 2H7a1 1 0 01-1-1zm1 3a1 1 0 100 2h6a1 1 0 100-2H7z" clipRule="evenodd" />
+                            </svg>
+                          </div>
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-semibold text-black/55">
+                              Mois {monthNumber}
+                            </p>
+                            <p className="text-[11px] text-black/40">
+                              Contenu pas encore ajouté par le coach
+                            </p>
+                          </div>
+                        </div>
+                      );
+                    }
+
                     // null = aucune restriction (admin / propriétaire)
                     const isUnlocked = unlockedMonths === null || pdf.monthNumber <= unlockedMonths;
                     const unlockDate =
@@ -192,9 +229,9 @@ export default async function ProgrammeDetailPage({ params }: { params: Promise<
                           href={pdf.pdfUrl}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="group flex items-center gap-3 rounded-[14px] border border-black/8 bg-[#f8f8f5] p-4 transition hover:border-[var(--accent)]/55 hover:bg-[var(--accent)]/10"
+                          className={`group flex items-center gap-3 rounded-[14px] border border-black/8 bg-[#f8f8f5] p-4 transition hover:${accentSoftBorderClass} hover:bg-[#f3f9d9]`}
                         >
-                          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--accent)]/10 text-[var(--accent)] transition group-hover:bg-[var(--accent)]/20">
+                          <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${accentSoftBgClass} ${accentTextClass} transition group-hover:bg-[#e7f4b3]`}>
                             <svg viewBox="0 0 20 20" fill="currentColor" className="h-5 w-5">
                               <path d="M4 4a2 2 0 012-2h4.586A2 2 0 0112 2.586L15.414 6A2 2 0 0116 7.414V16a2 2 0 01-2 2H6a2 2 0 01-2-2V4zm2 6a1 1 0 011-1h6a1 1 0 110 2H7a1 1 0 01-1-1zm1 3a1 1 0 100 2h6a1 1 0 100-2H7z" />
                             </svg>
@@ -203,7 +240,7 @@ export default async function ProgrammeDetailPage({ params }: { params: Promise<
                             <p className="truncate text-sm font-semibold text-[#111111]">
                               {pdf.label ?? `Mois ${pdf.monthNumber}`}
                             </p>
-                            <p className="text-[11px] text-black/45 transition group-hover:text-[#516b15]">
+                            <p className={`text-[11px] text-black/55 transition group-hover:${accentMutedTextClass}`}>
                               Télécharger →
                             </p>
                           </div>
@@ -241,7 +278,7 @@ export default async function ProgrammeDetailPage({ params }: { params: Promise<
                   <p className="text-xs text-black/50">
                     🔒 Débloque le contenu mensuel du programme avec un abonnement actif.
                   </p>
-                  <Link href={subscribeHref} className="mt-3 inline-block text-xs font-semibold text-[var(--accent)] hover:underline">
+                  <Link href={subscribeHref} className={`mt-3 inline-block text-xs font-semibold ${accentTextClass} hover:underline`}>
                     S&apos;abonner pour y accéder →
                   </Link>
                 </div>
@@ -268,7 +305,7 @@ export default async function ProgrammeDetailPage({ params }: { params: Promise<
               ) : (
                 <div className="rounded-[14px] border border-black/8 bg-[#f8f8f5] p-5 text-center">
                   <p className="text-xs text-black/50">🔒 PDF disponible pour les abonnés</p>
-                  <Link href={subscribeHref} className="mt-3 inline-block text-xs font-semibold text-[var(--accent)] hover:underline">S&apos;abonner pour y accéder →</Link>
+                  <Link href={subscribeHref} className={`mt-3 inline-block text-xs font-semibold ${accentTextClass} hover:underline`}>S&apos;abonner pour y accéder →</Link>
                 </div>
               )}
             </div>
@@ -291,7 +328,7 @@ export default async function ProgrammeDetailPage({ params }: { params: Promise<
                   >
                     <summary className="flex cursor-pointer select-none list-none items-start gap-4 p-5">
                       {/* Session number */}
-                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--accent)]/10 font-mono text-sm font-black text-[var(--accent)]">
+                      <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${accentSoftBgClass} font-mono text-sm font-black ${accentTextClass}`}>
                         {index + 1}
                       </div>
                       <div className="flex min-w-0 flex-1 flex-col gap-1.5">
@@ -378,7 +415,7 @@ export default async function ProgrammeDetailPage({ params }: { params: Promise<
                                     href={block.videoUrl}
                                     target="_blank"
                                     rel="noopener noreferrer"
-                                    className="mt-2 inline-flex text-[11px] font-medium text-[var(--accent)] hover:underline"
+                                    className={`mt-2 inline-flex text-[11px] font-medium ${accentTextClass} hover:underline`}
                                   >
                                     ▶ Voir la démonstration
                                   </a>
@@ -452,7 +489,7 @@ export default async function ProgrammeDetailPage({ params }: { params: Promise<
             href={`/coach/${program.coachSlug}`}
             className="group flex items-center gap-3 rounded-[22px] border border-black/8 bg-white p-5 shadow-[0_18px_40px_rgba(0,0,0,0.06)] transition hover:border-black/12"
           >
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--accent)]/10 font-mono text-base font-black uppercase text-[var(--accent)]">
+            <div className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full ${accentSoftBgClass} font-mono text-base font-black uppercase ${accentTextClass}`}>
               {program.coachName.slice(0, 1)}
             </div>
             <div className="min-w-0 flex-1">
@@ -471,7 +508,7 @@ export default async function ProgrammeDetailPage({ params }: { params: Promise<
 
 function SectionLabel({ children }: { children: React.ReactNode }) {
   return (
-    <p className="mb-4 font-mono text-[10px] uppercase tracking-[0.3em] text-[var(--accent)]">
+    <p className={`mb-4 font-mono text-[10px] uppercase tracking-[0.3em] ${accentTextClass}`}>
       {children}
     </p>
   );

@@ -1,7 +1,7 @@
 "use server";
 
 import { randomUUID } from "node:crypto";
-import { mkdir, unlink, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import { revalidatePath } from "next/cache";
@@ -23,6 +23,7 @@ import {
   adminProgramSubmissionReviewSchema,
   adminUserRoleSchema,
   coachProfileSchema,
+  contactMessageSchema,
   forgotPasswordSchema,
   initialActionState,
   loginSchema,
@@ -99,9 +100,16 @@ const MAX_PROGRAM_PDF_BYTES = 10 * 1024 * 1024;
 const NUTRITION_EBOOK_DIRECTORY = path.join(process.cwd(), "public", "uploads", "pdfs");
 const NUTRITION_EBOOK_PUBLIC_PREFIX = "/uploads/pdfs";
 const MAX_NUTRITION_EBOOK_BYTES = 25 * 1024 * 1024;
+const CONTACT_MESSAGES_DIRECTORY = path.join(process.cwd(), "storage");
+const CONTACT_MESSAGES_FILE = path.join(CONTACT_MESSAGES_DIRECTORY, "contact-messages.jsonl");
 
 function getPublicAssetAbsolutePath(publicPath: string) {
   return path.join(process.cwd(), "public", ...publicPath.replace(/^\/+/, "").split("/"));
+}
+
+async function persistContactMessage(message: Record<string, string>) {
+  await mkdir(CONTACT_MESSAGES_DIRECTORY, { recursive: true });
+  await appendFile(CONTACT_MESSAGES_FILE, `${JSON.stringify(message)}\n`, "utf8");
 }
 
 async function persistProgramPdf(file: File) {
@@ -435,6 +443,47 @@ export async function requestPasswordResetAction(_: ActionState, formData: FormD
     message:
       "Si cette adresse existe, un email de réinitialisation a été simulé. En local, consulte la base pour récupérer le lien.",
   };
+}
+
+export async function submitContactMessageAction(_: ActionState, formData: FormData): Promise<ActionState> {
+  try {
+    const parsed = contactMessageSchema.safeParse({
+      firstName: formData.get("firstName"),
+      lastName: formData.get("lastName"),
+      email: formData.get("email"),
+      phone: formData.get("phone") || "",
+      subject: formData.get("subject"),
+      message: formData.get("message"),
+    });
+
+    if (!parsed.success) {
+      return {
+        status: "error",
+        message: parsed.error.issues[0]?.message,
+      };
+    }
+
+    await persistContactMessage({
+      id: randomUUID(),
+      createdAt: new Date().toISOString(),
+      firstName: parsed.data.firstName,
+      lastName: parsed.data.lastName,
+      email: parsed.data.email,
+      phone: parsed.data.phone || "",
+      subject: parsed.data.subject,
+      message: parsed.data.message,
+    });
+
+    return {
+      status: "success",
+      message: "Message reçu. L'équipe 100T peut maintenant le traiter.",
+    };
+  } catch (error) {
+    return {
+      status: "error",
+      message: messageFromError(error),
+    };
+  }
 }
 
 export async function resetPasswordAction(

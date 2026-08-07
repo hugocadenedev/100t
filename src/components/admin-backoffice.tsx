@@ -848,7 +848,8 @@ function NutritionEbooksPanel({ data }: { data: AdminData }) {
                 </a>
               </div>
 
-              <form action={handleSave} className="grid gap-3 lg:grid-cols-2">
+              <div className="grid gap-3 lg:grid-cols-2">
+                <form action={handleSave} className="grid gap-3 lg:col-span-2 lg:grid-cols-2">
                 <input type="hidden" name="ebookId" value={ebook.id} />
                 <input type="hidden" name="currentFileName" value={ebook.fileName} />
                 <input type="hidden" name="currentFileUrl" value={ebook.fileUrl} />
@@ -857,17 +858,20 @@ function NutritionEbooksPanel({ data }: { data: AdminData }) {
                 <textarea name="description" defaultValue={ebook.description} required className="field min-h-28 lg:col-span-2" />
                 <input name="sortOrder" type="number" min={0} defaultValue={ebook.sortOrder} className="field" />
                 <input name="ebookFile" type="file" accept="application/pdf,.pdf" className="field file:mr-3 file:rounded-full file:border-0 file:bg-[var(--accent)] file:px-3 file:py-1.5 file:text-xs file:font-black file:text-black" />
-                <div className="lg:col-span-2 flex flex-wrap items-center justify-between gap-3 pt-1">
+                <div className="lg:col-span-2 flex flex-wrap items-center gap-3 pt-1">
                   <button type="submit" className="app-button-accent px-5 py-2.5 text-xs font-black uppercase tracking-widest">
                     Enregistrer les modifications
                   </button>
+                </div>
+                </form>
+                <div className="lg:col-span-2 flex justify-end pt-1">
                   <AdminDangerConfirmForm
                     action={adminDeleteNutritionEbookAction.bind(null, ebook.id)}
                     title="Supprimer l'ebook"
                     description={`L'ebook ${ebook.title} sera supprimé du back office et de la bibliothèque.`}
                   />
                 </div>
-              </form>
+              </div>
             </div>
           ))
         )}

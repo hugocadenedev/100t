@@ -26,6 +26,9 @@ export async function TopNav() {
             <Link href="/offres" className="text-xs font-bold uppercase tracking-widest text-slate-100 transition-colors hover:text-[var(--accent)]">
               Offres
             </Link>
+            <Link href="/contact" className="text-xs font-bold uppercase tracking-widest text-slate-100 transition-colors hover:text-[var(--accent)]">
+              Contact
+            </Link>
             <Link href="/inscription?role=COACH" className="text-xs font-bold uppercase tracking-widest text-slate-100 transition-colors hover:text-[var(--accent)]">
               Candidature coach
             </Link>
