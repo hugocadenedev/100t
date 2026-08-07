@@ -6,6 +6,7 @@ import path from "node:path";
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { Resend } from "resend";
 
 import {
   createPasswordResetToken,
@@ -102,6 +103,11 @@ const NUTRITION_EBOOK_PUBLIC_PREFIX = "/uploads/pdfs";
 const MAX_NUTRITION_EBOOK_BYTES = 25 * 1024 * 1024;
 const CONTACT_MESSAGES_DIRECTORY = path.join(process.cwd(), "storage");
 const CONTACT_MESSAGES_FILE = path.join(CONTACT_MESSAGES_DIRECTORY, "contact-messages.jsonl");
+const RESEND_API_KEY = process.env.RESEND_API_KEY;
+const CONTACT_TO_EMAIL = process.env.CONTACT_TO_EMAIL;
+const CONTACT_FROM_EMAIL = process.env.CONTACT_FROM_EMAIL;
+
+let resendClient: Resend | null = null;
 
 function getPublicAssetAbsolutePath(publicPath: string) {
   return path.join(process.cwd(), "public", ...publicPath.replace(/^\/+/, "").split("/"));
@@ -110,6 +116,62 @@ function getPublicAssetAbsolutePath(publicPath: string) {
 async function persistContactMessage(message: Record<string, string>) {
   await mkdir(CONTACT_MESSAGES_DIRECTORY, { recursive: true });
   await appendFile(CONTACT_MESSAGES_FILE, `${JSON.stringify(message)}\n`, "utf8");
+}
+
+function getResendClient() {
+  if (!RESEND_API_KEY) {
+    throw new Error("RESEND_API_KEY est manquante. Configure Resend pour activer le formulaire de contact.");
+  }
+
+  if (!resendClient) {
+    resendClient = new Resend(RESEND_API_KEY);
+  }
+
+  return resendClient;
+}
+
+async function sendContactMessageEmail(message: {
+  firstName: string;
+  lastName: string;
+  email: string;
+  phone: string;
+  subject: string;
+  message: string;
+}) {
+  if (!CONTACT_FROM_EMAIL || !CONTACT_TO_EMAIL) {
+    throw new Error("CONTACT_FROM_EMAIL ou CONTACT_TO_EMAIL manque dans le .env. Configure les emails Resend pour activer le formulaire de contact.");
+  }
+
+  const fullName = `${message.firstName} ${message.lastName}`.trim();
+  const safePhone = message.phone.trim() || "Non renseigné";
+
+  await getResendClient().emails.send({
+    from: CONTACT_FROM_EMAIL,
+    to: [CONTACT_TO_EMAIL],
+    subject: `[100T Contact] ${message.subject}`,
+    replyTo: message.email,
+    text: [
+      `Nouveau message de contact 100T`,
+      "",
+      `Nom: ${fullName}`,
+      `Email: ${message.email}`,
+      `Téléphone: ${safePhone}`,
+      `Sujet: ${message.subject}`,
+      "",
+      "Message:",
+      message.message,
+    ].join("\n"),
+    html: `
+      <div style="font-family:Arial,sans-serif;line-height:1.6;color:#101010">
+        <h1 style="margin:0 0 16px;font-size:20px;">Nouveau message de contact 100T</h1>
+        <p style="margin:0 0 8px;"><strong>Nom :</strong> ${fullName}</p>
+        <p style="margin:0 0 8px;"><strong>Email :</strong> ${message.email}</p>
+        <p style="margin:0 0 8px;"><strong>Téléphone :</strong> ${safePhone}</p>
+        <p style="margin:0 0 8px;"><strong>Sujet :</strong> ${message.subject}</p>
+        <div style="margin-top:16px;padding:16px;border-radius:12px;background:#f5f5ef;border:1px solid #e5e7eb;white-space:pre-wrap;">${message.message}</div>
+      </div>
+    `,
+  });
 }
 
 async function persistProgramPdf(file: File) {
@@ -463,20 +525,26 @@ export async function submitContactMessageAction(_: ActionState, formData: FormD
       };
     }
 
-    await persistContactMessage({
-      id: randomUUID(),
-      createdAt: new Date().toISOString(),
+    const contactMessage = {
       firstName: parsed.data.firstName,
       lastName: parsed.data.lastName,
       email: parsed.data.email,
       phone: parsed.data.phone || "",
       subject: parsed.data.subject,
       message: parsed.data.message,
+    };
+
+    await persistContactMessage({
+      id: randomUUID(),
+      createdAt: new Date().toISOString(),
+      ...contactMessage,
     });
+
+    await sendContactMessageEmail(contactMessage);
 
     return {
       status: "success",
-      message: "Message reçu. L'équipe 100T peut maintenant le traiter.",
+      message: "Message envoyé. L'équipe 100T l'a bien reçu.",
     };
   } catch (error) {
     return {

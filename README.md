@@ -20,6 +20,7 @@ Marketplace française de coaching sportif par abonnement, construite avec Next.
 - Tailwind CSS 4
 - Prisma 6
 - SQLite locale
+- Resend pour les emails du formulaire de contact
 
 ## Démarrage
 
@@ -31,6 +32,18 @@ npm run dev
 ```
 
 Application locale : http://localhost:3000
+
+## Variables d'environnement utiles
+
+Pour le formulaire de contact avec Resend :
+
+```env
+RESEND_API_KEY="re_..."
+CONTACT_FROM_EMAIL="100T Contact <contact@ton-domaine.fr>"
+CONTACT_TO_EMAIL="ton-adresse@100t.fr"
+```
+
+Sans ces variables, le formulaire de contact reste visible mais l'envoi email échouera avec un message explicite.
 
 ## Comptes de démonstration
 

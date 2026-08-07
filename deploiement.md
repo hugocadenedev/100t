@@ -79,9 +79,14 @@ STRIPE_SECRET_KEY="sk_test_..."
 STRIPE_PUBLISHABLE_KEY="pk_test_..."
 STRIPE_WEBHOOK_SECRET="whsec_..."
 NEXT_PUBLIC_APP_URL="http://72.61.97.251"
+RESEND_API_KEY="re_..."
+CONTACT_FROM_EMAIL="100T Contact <contact@ton-domaine.fr>"
+CONTACT_TO_EMAIL="ton-adresse@100t.fr"
 ```
 
 > ⚠️ Le `.env` serveur n'est pas dans git. À recréer manuellement si le serveur est réinstallé.
+
+Le formulaire `/contact` archive aussi chaque message dans `/var/www/100t/storage/contact-messages.jsonl` côté serveur.
 
 ---
 
