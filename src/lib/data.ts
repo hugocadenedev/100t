@@ -640,6 +640,20 @@ export async function getCoachStudioData(userId: string) {
     return null;
   }
 
+  const latestApprovedByProgram = new Map<string, (typeof coach.programSubmissions)[number]>();
+  const visibleProgramSubmissions = coach.programSubmissions.filter((submission) => {
+    if (submission.status !== "APPROVED" || !submission.linkedProgramId) {
+      return true;
+    }
+
+    if (latestApprovedByProgram.has(submission.linkedProgramId)) {
+      return false;
+    }
+
+    latestApprovedByProgram.set(submission.linkedProgramId, submission);
+    return true;
+  });
+
   const totalSessions = coach.programs.reduce(
     (sum: number, program: (typeof coach.programs)[number]) => sum + program.workoutSessions.length,
     0,
@@ -648,6 +662,7 @@ export async function getCoachStudioData(userId: string) {
   return {
     coach: {
       ...coach,
+      programSubmissions: visibleProgramSubmissions,
       displayName: fullName(coach.user.firstName, coach.user.lastName),
     },
     metrics: {
