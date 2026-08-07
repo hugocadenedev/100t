@@ -17,7 +17,7 @@ import {
   verifyPassword,
 } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { CoachApplicationStatus, Difficulty, PLAN_MONTHLY_LIMIT, PLATFORM_MONTHLY_PRICE, Role } from "@/lib/domain";
+import { CoachApplicationStatus, Difficulty, PLAN_MONTHLY_LIMIT, PLATFORM_MONTHLY_PRICE, Role, type RoleValue } from "@/lib/domain";
 import {
   adminCoachApplicationReviewSchema,
   adminPdfProgramSchema,
@@ -106,6 +106,8 @@ const CONTACT_MESSAGES_FILE = path.join(CONTACT_MESSAGES_DIRECTORY, "contact-mes
 const RESEND_API_KEY = process.env.RESEND_API_KEY;
 const CONTACT_TO_EMAIL = process.env.CONTACT_TO_EMAIL;
 const CONTACT_FROM_EMAIL = process.env.CONTACT_FROM_EMAIL;
+const WELCOME_FROM_EMAIL = process.env.WELCOME_FROM_EMAIL;
+const APP_URL = process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
 
 let resendClient: Resend | null = null;
 
@@ -171,6 +173,62 @@ async function sendContactMessageEmail(message: {
         <div style="margin-top:16px;padding:16px;border-radius:12px;background:#f5f5ef;border:1px solid #e5e7eb;white-space:pre-wrap;">${message.message}</div>
       </div>
     `,
+  });
+}
+
+async function sendWelcomeEmail(message: {
+  firstName: string;
+  email: string;
+  role: RoleValue;
+}) {
+  const fromEmail = WELCOME_FROM_EMAIL || CONTACT_FROM_EMAIL;
+
+  if (!fromEmail) {
+    throw new Error("WELCOME_FROM_EMAIL ou CONTACT_FROM_EMAIL manque dans le .env. Configure une adresse expéditrice pour les emails de bienvenue.");
+  }
+
+  const destinationPath = message.role === Role.COACH ? "/coach-studio" : "/tableau-de-bord";
+  const destinationLabel = message.role === Role.COACH ? "Accéder à mon studio coach" : "Accéder à mon espace";
+  const roleLine =
+    message.role === Role.COACH
+      ? "Ton dossier coach a bien été créé. Tu peux maintenant finaliser ton espace et préparer tes contenus avant validation."
+      : "Ton compte 100T est prêt. Tu peux maintenant explorer les coachs, comparer les offres et débloquer ton accompagnement.";
+
+  await getResendClient().emails.send({
+    from: fromEmail,
+    to: [message.email],
+    subject: "Bienvenue sur 100T",
+    html: `
+      <div style="margin:0;padding:32px 16px;background:#050505;font-family:Arial,sans-serif;color:#f8fafc;">
+        <div style="max-width:640px;margin:0 auto;border:1px solid rgba(255,255,255,0.08);border-radius:28px;overflow:hidden;background:linear-gradient(180deg,rgba(17,17,17,0.98),rgba(10,10,10,0.98));box-shadow:0 24px 60px rgba(0,0,0,0.28);">
+          <div style="padding:32px;background:radial-gradient(circle at top left, rgba(207,253,90,0.18), transparent 0 32%), linear-gradient(180deg, rgba(255,255,255,0.04), rgba(255,255,255,0.01));border-bottom:1px solid rgba(255,255,255,0.06);">
+            <div style="display:inline-block;padding:8px 14px;border-radius:999px;background:rgba(207,253,90,0.14);color:#cffd5a;font-size:11px;font-weight:800;letter-spacing:0.18em;text-transform:uppercase;">Bienvenue sur 100T</div>
+            <h1 style="margin:18px 0 0;font-size:34px;line-height:1.05;font-weight:900;text-transform:uppercase;letter-spacing:-0.04em;color:#ffffff;">Ton compte est activé.</h1>
+            <p style="margin:14px 0 0;font-size:15px;line-height:1.7;color:rgba(248,250,252,0.76);">Bonjour ${message.firstName}, ${roleLine}</p>
+          </div>
+          <div style="padding:28px 32px 32px;">
+            <div style="display:grid;gap:12px;">
+              <div style="border:1px solid rgba(255,255,255,0.06);border-radius:20px;background:rgba(255,255,255,0.025);padding:18px;">
+                <p style="margin:0;font-size:11px;font-weight:800;letter-spacing:0.16em;text-transform:uppercase;color:#cffd5a;">Prochaine étape</p>
+                <p style="margin:10px 0 0;font-size:15px;line-height:1.7;color:rgba(248,250,252,0.82);">Connecte-toi à ton espace pour poursuivre ton parcours sur 100T.</p>
+              </div>
+            </div>
+            <div style="margin-top:24px;">
+              <a href="${APP_URL}${destinationPath}" style="display:inline-block;padding:14px 22px;border-radius:999px;background:#cffd5a;color:#050505;text-decoration:none;font-size:12px;font-weight:900;letter-spacing:0.16em;text-transform:uppercase;">${destinationLabel}</a>
+            </div>
+            <p style="margin:20px 0 0;font-size:13px;line-height:1.7;color:rgba(248,250,252,0.56);">Si tu n'es pas à l'origine de cette inscription, ignore simplement cet email.</p>
+          </div>
+        </div>
+      </div>
+    `,
+    text: [
+      "Bienvenue sur 100T",
+      "",
+      `Bonjour ${message.firstName},`,
+      roleLine,
+      "",
+      `${destinationLabel} : ${APP_URL}${destinationPath}`,
+    ].join("\n"),
   });
 }
 
@@ -405,6 +463,16 @@ export async function registerAction(_: ActionState, formData: FormData): Promis
         : {}),
     },
   });
+
+  try {
+    await sendWelcomeEmail({
+      firstName,
+      email,
+      role,
+    });
+  } catch (error) {
+    console.error("Welcome email failed", error);
+  }
 
   await createUserSession(user.id);
 

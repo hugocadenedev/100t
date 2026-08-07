@@ -82,6 +82,7 @@ NEXT_PUBLIC_APP_URL="http://72.61.97.251"
 RESEND_API_KEY="re_..."
 CONTACT_FROM_EMAIL="100T Contact <contact@ton-domaine.fr>"
 CONTACT_TO_EMAIL="ton-adresse@100t.fr"
+WELCOME_FROM_EMAIL="100T <contact@ton-domaine.fr>"
 ```
 
 > ⚠️ Le `.env` serveur n'est pas dans git. À recréer manuellement si le serveur est réinstallé.

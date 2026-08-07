@@ -41,9 +41,10 @@ Pour le formulaire de contact avec Resend :
 RESEND_API_KEY="re_..."
 CONTACT_FROM_EMAIL="100T Contact <contact@ton-domaine.fr>"
 CONTACT_TO_EMAIL="ton-adresse@100t.fr"
+WELCOME_FROM_EMAIL="100T <contact@ton-domaine.fr>"
 ```
 
-Sans ces variables, le formulaire de contact reste visible mais l'envoi email échouera avec un message explicite.
+Sans ces variables, le formulaire de contact reste visible mais l'envoi email échouera avec un message explicite. `WELCOME_FROM_EMAIL` est utilisée pour le mail de bienvenue automatique à l'inscription, avec repli sur `CONTACT_FROM_EMAIL` si besoin.
 
 ## Comptes de démonstration
 
