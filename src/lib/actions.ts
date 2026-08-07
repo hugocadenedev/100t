@@ -35,6 +35,7 @@ import {
 } from "@/lib/validations";
 import { slugify } from "@/lib/utils";
 import { stripe } from "@/lib/stripe";
+import { getNutritionEbooks } from "@/lib/data";
 
 async function createUniqueSlug(baseValue: string, excludeCoachId?: string) {
   const baseSlug = slugify(baseValue) || "coach-100t";
@@ -70,9 +71,34 @@ function normalizeOptionalString(value?: string | null) {
   return normalized ? normalized : null;
 }
 
+async function cancelStripeSubscriptions(subscriptions: Array<{ stripeSubscriptionId: string | null }>) {
+  for (const subscription of subscriptions) {
+    if (!subscription.stripeSubscriptionId) continue;
+
+    try {
+      await stripe.subscriptions.cancel(subscription.stripeSubscriptionId);
+    } catch {
+      // Ignore Stripe cancellation failures here so local cleanup can still complete.
+    }
+  }
+}
+
+function revalidateDeletedUserPaths(coachSlug?: string | null) {
+  revalidatePath("/admin");
+  revalidatePath("/coachs");
+  revalidatePath("/tableau-de-bord");
+
+  if (coachSlug) {
+    revalidatePath(`/coach/${coachSlug}`);
+  }
+}
+
 const PROGRAM_PDF_DIRECTORY = path.join(process.cwd(), "public", "uploads", "programs");
 const PROGRAM_PDF_PUBLIC_PREFIX = "/uploads/programs";
 const MAX_PROGRAM_PDF_BYTES = 10 * 1024 * 1024;
+const NUTRITION_EBOOK_DIRECTORY = path.join(process.cwd(), "public", "uploads", "pdfs");
+const NUTRITION_EBOOK_PUBLIC_PREFIX = "/uploads/pdfs";
+const MAX_NUTRITION_EBOOK_BYTES = 25 * 1024 * 1024;
 
 function getPublicAssetAbsolutePath(publicPath: string) {
   return path.join(process.cwd(), "public", ...publicPath.replace(/^\/+/, "").split("/"));
@@ -103,6 +129,50 @@ async function persistProgramPdf(file: File) {
   await writeFile(absolutePath, buffer);
 
   return `${PROGRAM_PDF_PUBLIC_PREFIX}/${storedFileName}`;
+}
+
+async function persistNutritionEbookPdf(file: File) {
+  if (!file.size) {
+    throw new Error("Ajoute un ebook PDF.");
+  }
+
+  const fileName = file.name.toLowerCase();
+  const isPdf = file.type === "application/pdf" || fileName.endsWith(".pdf");
+
+  if (!isPdf) {
+    throw new Error("Le fichier ebook doit être un PDF.");
+  }
+
+  if (file.size > MAX_NUTRITION_EBOOK_BYTES) {
+    throw new Error("L'ebook dépasse la limite de 25 Mo.");
+  }
+
+  await mkdir(NUTRITION_EBOOK_DIRECTORY, { recursive: true });
+
+  const storedFileName = `${Date.now()}-${randomUUID()}.pdf`;
+  const absolutePath = path.join(NUTRITION_EBOOK_DIRECTORY, storedFileName);
+  const buffer = Buffer.from(await file.arrayBuffer());
+
+  await writeFile(absolutePath, buffer);
+
+  return {
+    fileName: storedFileName,
+    fileUrl: `${NUTRITION_EBOOK_PUBLIC_PREFIX}/${storedFileName}`,
+  };
+}
+
+async function deleteNutritionEbookFileIfPresent(fileUrl?: string | null) {
+  if (!fileUrl || !fileUrl.startsWith(NUTRITION_EBOOK_PUBLIC_PREFIX)) {
+    return;
+  }
+
+  try {
+    await unlink(getPublicAssetAbsolutePath(fileUrl));
+  } catch (error) {
+    if (!(error instanceof Error) || !("code" in error) || error.code !== "ENOENT") {
+      throw error;
+    }
+  }
 }
 
 async function deleteProgramPdfIfPresent(pdfUrl?: string | null) {
@@ -586,6 +656,248 @@ export async function cancelSubscriptionAction(subscriptionId: string) {
 
   revalidatePath("/tableau-de-bord");
   if (subscription.coach?.slug) revalidatePath(`/coach/${subscription.coach.slug}`);
+}
+
+export async function deleteOwnAccountAction(_: ActionState, formData: FormData): Promise<ActionState> {
+  const user = await getCurrentUser();
+
+  if (!user) {
+    redirect("/connexion");
+  }
+
+  if (user.role !== Role.USER) {
+    return {
+      status: "error",
+      message: "La suppression autonome est disponible uniquement pour les comptes abonnés.",
+    };
+  }
+
+  const confirmation = String(formData.get("confirmDeletion") || "").trim().toUpperCase();
+
+  if (confirmation !== "SUPPRIMER") {
+    return {
+      status: "error",
+      message: 'Tape "SUPPRIMER" pour confirmer la suppression de ton compte.',
+    };
+  }
+
+  const targetUser = await prisma.user.findUnique({
+    where: { id: user.id },
+    include: {
+      coachProfile: true,
+      subscriptions: {
+        select: {
+          stripeSubscriptionId: true,
+        },
+      },
+    },
+  });
+
+  if (!targetUser) {
+    await destroySession();
+    redirect("/");
+  }
+
+  await cancelStripeSubscriptions(targetUser.subscriptions);
+  await prisma.user.delete({ where: { id: targetUser.id } });
+  await destroySession();
+
+  revalidateDeletedUserPaths(targetUser.coachProfile?.slug);
+  redirect("/");
+}
+
+export async function claimNutritionEbookAction(
+  ebookId: string,
+  _: ActionState,
+  _formData: FormData,
+): Promise<ActionState> {
+  const user = await getCurrentUser();
+
+  if (!user) {
+    redirect("/connexion");
+  }
+
+  if (user.role !== Role.USER) {
+    return {
+      status: "error",
+      message: "Seuls les abonnés peuvent télécharger un ebook nutritionnel.",
+    };
+  }
+
+  const subscription = await prisma.subscription.findUnique({
+    where: { subscriberId: user.id },
+    select: { currentPeriodEnd: true },
+  });
+
+  if (!subscription || subscription.currentPeriodEnd <= new Date()) {
+    return {
+      status: "error",
+      message: "Un abonnement actif ONE ou PLUS est nécessaire pour accéder aux ebooks nutritionnels.",
+    };
+  }
+
+  const ebooks = await getNutritionEbooks();
+  const selected = ebooks.find((ebook: (typeof ebooks)[number]) => ebook.id === ebookId);
+
+  if (!selected) {
+    return {
+      status: "error",
+      message: "Ebook introuvable.",
+    };
+  }
+
+  const currentUser = await prisma.user.findUnique({
+    where: { id: user.id },
+    select: {
+      nutritionEbookId: true,
+    },
+  });
+
+  if (currentUser?.nutritionEbookId && currentUser.nutritionEbookId !== ebookId) {
+    return {
+      status: "error",
+      message: "Tu as déjà choisi un ebook nutritionnel. Ce choix ne peut plus être modifié.",
+    };
+  }
+
+  if (!currentUser?.nutritionEbookId) {
+    await prisma.user.update({
+      where: { id: user.id },
+      data: {
+        nutritionEbookId: ebookId,
+        nutritionEbookChosenAt: new Date(),
+      },
+    });
+  }
+
+  revalidatePath("/ebooks-nutrition");
+  revalidatePath("/tableau-de-bord");
+  redirect(selected.href);
+}
+
+export async function adminSaveNutritionEbookAction(_: ActionState, formData: FormData): Promise<ActionState> {
+  try {
+    await requireAdminUser();
+
+    const ebookId = String(formData.get("ebookId") || "").trim();
+    const title = String(formData.get("title") || "").trim();
+    const description = String(formData.get("description") || "").trim();
+    const eyebrow = normalizeOptionalString(String(formData.get("eyebrow") || ""));
+    const sortOrder = Number(formData.get("sortOrder"));
+    const currentFileName = normalizeOptionalString(String(formData.get("currentFileName") || ""));
+    const currentFileUrl = normalizeOptionalString(String(formData.get("currentFileUrl") || ""));
+    const ebookFile = formData.get("ebookFile");
+
+    if (title.length < 3) {
+      return { status: "error", message: "Le titre de l'ebook est requis." };
+    }
+
+    if (description.length < 10) {
+      return { status: "error", message: "Ajoute une description plus précise pour l'ebook." };
+    }
+
+    if (!Number.isInteger(sortOrder) || sortOrder < 0) {
+      return { status: "error", message: "L'ordre d'affichage est invalide." };
+    }
+
+    let nextFileName = currentFileName;
+    let nextFileUrl = currentFileUrl;
+
+    if (ebookFile instanceof File && ebookFile.size > 0) {
+      const uploaded = await persistNutritionEbookPdf(ebookFile);
+      nextFileName = uploaded.fileName;
+      nextFileUrl = uploaded.fileUrl;
+    }
+
+    if (!nextFileName || !nextFileUrl) {
+      return { status: "error", message: "Ajoute un PDF pour cet ebook." };
+    }
+
+    if (ebookId) {
+      const existing = await prisma.nutritionEbook.findUnique({
+        where: { id: ebookId },
+        select: { fileUrl: true },
+      });
+
+      if (!existing) {
+        return { status: "error", message: "Ebook introuvable." };
+      }
+
+      await prisma.nutritionEbook.update({
+        where: { id: ebookId },
+        data: {
+          title,
+          description,
+          eyebrow,
+          sortOrder,
+          fileName: nextFileName,
+          fileUrl: nextFileUrl,
+          isActive: true,
+        },
+      });
+
+      if (currentFileUrl && nextFileUrl !== currentFileUrl) {
+        await deleteNutritionEbookFileIfPresent(currentFileUrl);
+      }
+    } else {
+      await prisma.nutritionEbook.create({
+        data: {
+          title,
+          description,
+          eyebrow,
+          sortOrder,
+          fileName: nextFileName,
+          fileUrl: nextFileUrl,
+          isActive: true,
+        },
+      });
+    }
+
+    revalidatePath("/admin");
+    revalidatePath("/ebooks-nutrition");
+    revalidatePath("/tableau-de-bord");
+
+    return {
+      status: "success",
+      message: ebookId ? "Ebook nutritionnel mis à jour." : "Ebook nutritionnel ajouté.",
+    };
+  } catch (error) {
+    return { status: "error", message: messageFromError(error) };
+  }
+}
+
+export async function adminDeleteNutritionEbookAction(ebookId: string, formData: FormData): Promise<void> {
+  await requireAdminUser();
+  ensureAdminDeletionConfirmed(formData);
+
+  const ebook = await prisma.nutritionEbook.findUnique({
+    where: { id: ebookId },
+    select: {
+      id: true,
+      fileUrl: true,
+    },
+  });
+
+  if (!ebook) {
+    throw new Error("Ebook introuvable.");
+  }
+
+  await prisma.$transaction([
+    prisma.user.updateMany({
+      where: { nutritionEbookId: ebook.id },
+      data: {
+        nutritionEbookId: null,
+        nutritionEbookChosenAt: null,
+      },
+    }),
+    prisma.nutritionEbook.delete({ where: { id: ebook.id } }),
+  ]);
+
+  await deleteNutritionEbookFileIfPresent(ebook.fileUrl);
+
+  revalidatePath("/admin");
+  revalidatePath("/ebooks-nutrition");
+  revalidatePath("/tableau-de-bord");
 }
 
 export async function saveCoachProfileAction(_: ActionState, formData: FormData): Promise<ActionState> {
@@ -1079,24 +1391,11 @@ export async function adminDeleteUserAction(userId: string, formData: FormData):
     }
   }
 
-  for (const subscription of targetUser.subscriptions) {
-    if (!subscription.stripeSubscriptionId) continue;
-
-    try {
-      await stripe.subscriptions.cancel(subscription.stripeSubscriptionId);
-    } catch {
-      // Ignore Stripe cancellation failures here so test accounts can still be purged locally.
-    }
-  }
+  await cancelStripeSubscriptions(targetUser.subscriptions);
 
   await prisma.user.delete({ where: { id: userId } });
 
-  revalidatePath("/admin");
-  revalidatePath("/coachs");
-  revalidatePath("/tableau-de-bord");
-  if (targetUser.coachProfile?.slug) {
-    revalidatePath(`/coach/${targetUser.coachProfile.slug}`);
-  }
+  revalidateDeletedUserPaths(targetUser.coachProfile?.slug);
 }
 
 export async function adminDeleteCoachAction(coachId: string, formData: FormData): Promise<void> {
@@ -1402,6 +1701,18 @@ export async function selectMonthlyProgramAction(
     const plan = subscription.plan ?? "ESSENTIELLE";
     const limit = PLAN_MONTHLY_LIMIT[plan] ?? 1;
 
+    const submission = await prisma.programSubmission.findFirst({
+      where: { linkedProgramId: programId },
+      select: { durationMonths: true },
+    });
+
+    if (plan === "ESSENTIELLE_ANNUELLE" && (submission?.durationMonths ?? 1) > 1) {
+      return {
+        status: "error",
+        message: "Ce programme dure plusieurs mois. L'offre PLUS est nécessaire pour le sélectionner afin de pouvoir résilier à la fin du programme.",
+      };
+    }
+
     // Check if this program is already selected this month (idempotent)
     const alreadySelected = await prisma.monthlyProgramSelection.findUnique({
       where: { userId_programId_month_year: { userId: user.id, programId, month, year } },
@@ -1531,24 +1842,82 @@ export async function submitProgramAction(_: ActionState, formData: FormData): P
     };
 
     if (submissionId) {
-      // Only allow editing PENDING submissions
       const existing = await prisma.programSubmission.findFirst({
-        where: { id: submissionId, coachId: coachProfile.id, status: "PENDING" },
-        select: { id: true },
+        where: { id: submissionId, coachId: coachProfile.id },
+        include: {
+          pdfs: {
+            orderBy: { monthNumber: "asc" },
+          },
+        },
       });
+
       if (!existing) {
-        return { status: "error", message: "Ce dépôt ne peut plus être modifié." };
+        return { status: "error", message: "Dépôt introuvable." };
       }
-      await prisma.programSubmission.update({
-        where: { id: submissionId },
-        data,
-      });
-      // Upsert month 1 PDF if a new file was provided
-      if (firstPdfUrl) {
-        await prisma.submissionPdf.upsert({
-          where: { submissionId_monthNumber: { submissionId, monthNumber: 1 } },
-          update: { pdfUrl: firstPdfUrl },
-          create: { submissionId, monthNumber: 1, pdfUrl: firstPdfUrl },
+
+      if (existing.status === "PENDING") {
+        await prisma.programSubmission.update({
+          where: { id: submissionId },
+          data,
+        });
+
+        if (firstPdfUrl) {
+          await prisma.submissionPdf.upsert({
+            where: { submissionId_monthNumber: { submissionId, monthNumber: 1 } },
+            update: { pdfUrl: firstPdfUrl },
+            create: { submissionId, monthNumber: 1, pdfUrl: firstPdfUrl },
+          });
+        }
+      } else if (existing.status === "REJECTED") {
+        await prisma.programSubmission.update({
+          where: { id: submissionId },
+          data: {
+            ...data,
+            status: "PENDING",
+            adminNotes: null,
+            reviewedAt: null,
+          },
+        });
+
+        if (firstPdfUrl) {
+          await prisma.submissionPdf.upsert({
+            where: { submissionId_monthNumber: { submissionId, monthNumber: 1 } },
+            update: { pdfUrl: firstPdfUrl },
+            create: { submissionId, monthNumber: 1, pdfUrl: firstPdfUrl },
+          });
+        }
+      } else {
+        const clonedSubmission = await prisma.programSubmission.create({
+          data: {
+            ...data,
+            coachId: coachProfile.id,
+            status: "PENDING",
+            adminNotes: null,
+            reviewedAt: null,
+            linkedProgramId: existing.linkedProgramId,
+          },
+        });
+
+        const pdfsToClone = existing.pdfs.map((pdf) => ({
+          monthNumber: pdf.monthNumber,
+          label: pdf.label,
+          pdfUrl: pdf.monthNumber === 1 && firstPdfUrl ? firstPdfUrl : pdf.pdfUrl,
+        }));
+
+        if (!pdfsToClone.some((pdf) => pdf.monthNumber === 1)) {
+          if (!firstPdfUrl) {
+            return { status: "error", message: "Le PDF du mois 1 est obligatoire pour soumettre une modification." };
+          }
+          pdfsToClone.push({ monthNumber: 1, label: null, pdfUrl: firstPdfUrl });
+        }
+
+        await prisma.submissionPdf.createMany({
+          data: pdfsToClone.map((pdf) => ({
+            submissionId: clonedSubmission.id,
+            monthNumber: pdf.monthNumber,
+            label: pdf.label ?? null,
+            pdfUrl: pdf.pdfUrl,
+          })),
         });
       }
     } else {
@@ -1705,6 +2074,33 @@ export async function adminReviewProgramSubmissionAction(
         },
       });
       linkedProgramId = program.id;
+    } else if (parsed.data.status === "APPROVED" && linkedProgramId) {
+      const equipment: string[] = JSON.parse(submission.equipment) as string[];
+      const equipmentLabel = [
+        ...equipment,
+        ...(submission.equipmentFreeText ? [submission.equipmentFreeText] : []),
+      ].join(", ");
+
+      const levelToDifficulty: Record<string, string> = {
+        ACCESSIBLE_TOUS: "DEBUTANT",
+        DEBUTANT: "DEBUTANT",
+        INTERMEDIAIRE: "INTERMEDIAIRE",
+        AVANCE: "AVANCE",
+        EXPERT: "EXPERT",
+      };
+      const difficulty = levelToDifficulty[submission.level] ?? "DEBUTANT";
+
+      await prisma.program.update({
+        where: { id: linkedProgramId },
+        data: {
+          title: submission.title,
+          description: `${submission.description}\n\n[Niveau : ${submission.level.replace("_", " ")}] [Durée : ${submission.durationMonths} mois] [${submission.sessionsPerWeek} séances/sem.] [${submission.avgSessionMinutes} min/séance] [Matériel : ${equipmentLabel}]`,
+          coverImage: submission.coverImageUrl,
+          difficulty: difficulty as "DEBUTANT" | "INTERMEDIAIRE" | "AVANCE" | "EXPERT",
+          totalDurationMinutes: submission.durationMonths * 4 * (parseInt(submission.sessionsPerWeek, 10) || 3) * submission.avgSessionMinutes,
+          isPublished: true,
+        },
+      });
     }
 
     await prisma.programSubmission.update({

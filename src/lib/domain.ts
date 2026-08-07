@@ -73,8 +73,8 @@ export const PLAN_COMMITMENT_MONTHS: Record<string, number> = {
 };
 
 export const PLAN_NAMES: Record<string, string> = {
-  ESSENTIELLE: "Offre Essentielle",
-  ESSENTIELLE_ANNUELLE: "Offre Essentielle annuelle",
+  ESSENTIELLE: "PLUS",
+  ESSENTIELLE_ANNUELLE: "ONE",
   PREMIUM: "Offre Premium",
 };
 

@@ -406,6 +406,11 @@ export function ProgramSubmissionForm({
       <div className="flex justify-end">
         <SubmitButton editing={isEditing} />
       </div>
+      {submission?.status === "APPROVED" ? (
+        <p className="text-xs text-white/40">
+          Toute modification d'un programme approuvé crée une nouvelle demande de validation côté administration.
+        </p>
+      ) : null}
     </form>
   );
 }

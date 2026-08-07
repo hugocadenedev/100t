@@ -57,6 +57,23 @@ model User {
   resetTokens           PasswordResetToken[]
   viewedPrograms        ViewedProgram[]
   monthlySelections     MonthlyProgramSelection[]
+  nutritionEbookId      String?
+  nutritionEbookChosenAt DateTime?
+  nutritionEbook        NutritionEbook?           @relation(fields: [nutritionEbookId], references: [id], onDelete: SetNull)
+}
+
+model NutritionEbook {
+  id          String   @id @default(cuid())
+  title       String
+  description String
+  eyebrow     String?
+  sortOrder   Int      @default(0)
+  fileName    String   @unique
+  fileUrl     String   @unique
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  chosenBy    User[]
 }
 
 model Category {

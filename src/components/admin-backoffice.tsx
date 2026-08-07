@@ -7,10 +7,12 @@ import { AdminUploadProgramForm } from "@/components/admin-upload-program-form";
 import {
   adminAssignCoachCategoryAction,
   adminCreateCategoryAction,
+  adminDeleteNutritionEbookAction,
   adminDeleteCoachAction,
   adminDeleteCategoryAction,
   adminDeleteProgramAction,
   adminDeleteSubscriptionAction,
+  adminSaveNutritionEbookAction,
   adminDeleteUserAction,
   adminReviewCoachApplicationAction,
   adminReviewProgramSubmissionFormAction,
@@ -107,6 +109,18 @@ type AdminData = {
     coachSlug: string;
     pdfs: Array<{ id: string; monthNumber: number; pdfUrl: string }>;
   }>;
+  nutritionEbooks: Array<{
+    id: string;
+    title: string;
+    description: string;
+    eyebrow: string | null;
+    sortOrder: number;
+    fileName: string;
+    fileUrl: string;
+    isActive: boolean;
+    updatedAt: Date;
+    chosenCount: number;
+  }>;
 };
 
 /* ─────────────────────────── icons ─────────────────────────── */
@@ -129,11 +143,12 @@ const ICONS = {
   subscriptions: "M20 12V22H4V12M22 7H2v5h20V7zM12 22V7M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7zM12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z",
   import:        "M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12",
   categories:    "M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 0 1 0 2.828l-7 7a2 2 0 0 1-2.828 0l-7-7A2 2 0 0 1 3 12V7a4 4 0 0 1 4-4z",
+  ebooks:        "M5 4.5A2.5 2.5 0 0 1 7.5 2H20v18H7.5A2.5 2.5 0 0 0 5 22.5m0-18v18m0-18H18",
 };
 
 /* ─────────────────────────── nav items ─────────────────────────── */
 
-type TabId = "dashboard" | "applications" | "users" | "coaches" | "categories" | "submissions" | "programs" | "subscriptions" | "import";
+type TabId = "dashboard" | "applications" | "users" | "coaches" | "categories" | "submissions" | "programs" | "subscriptions" | "ebooks" | "import";
 
 interface NavItem {
   id: TabId;
@@ -151,6 +166,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: "programs",      label: "Programmes",      icon: "programs" },
   { id: "categories",    label: "Catégories",      icon: "categories" },
   { id: "subscriptions", label: "Abonnements",     icon: "subscriptions" },
+  { id: "ebooks",        label: "Ebooks nutrition",icon: "ebooks" },
   { id: "import",        label: "Import PDF",      icon: "import" },
 ];
 
@@ -765,6 +781,101 @@ function ImportPanel({ data }: { data: AdminData }) {
   );
 }
 
+function NutritionEbooksPanel({ data }: { data: AdminData }) {
+  const [state, setState] = useState<{ status: string; message: string } | null>(null);
+
+  async function handleSave(formData: FormData) {
+    const result = await adminSaveNutritionEbookAction({ status: "idle" }, formData);
+    setState({ status: result.status, message: result.message ?? "" });
+  }
+
+  return (
+    <div>
+      <SectionTitle
+        eyebrow="Bibliothèque nutrition"
+        title="Ebooks nutrition"
+        subtitle="Ajouter, renommer, décrire et remplacer les ebooks visibles côté abonnés."
+      />
+
+      <div className="mb-8 rounded-[20px] border border-white/5 bg-white/[0.01] p-5">
+        <p className="mb-3 text-xs font-bold uppercase tracking-[0.2em] text-white/50">Ajouter un ebook</p>
+        <form action={handleSave} className="grid gap-3 lg:grid-cols-2">
+          <input name="title" required placeholder="Titre affiché" className="field" />
+          <input name="eyebrow" placeholder="Label court (ex : Sèche, Masse, Nutrition)" className="field" />
+          <textarea name="description" required placeholder="Description visible dans la bibliothèque" className="field min-h-28 lg:col-span-2" />
+          <input name="sortOrder" type="number" min={0} defaultValue={data.nutritionEbooks.length + 1} className="field" />
+          <input name="ebookFile" type="file" accept="application/pdf,.pdf" className="field file:mr-3 file:rounded-full file:border-0 file:bg-[var(--accent)] file:px-3 file:py-1.5 file:text-xs file:font-black file:text-black" />
+          <div className="lg:col-span-2 flex items-center gap-3">
+            <button type="submit" className="app-button-accent px-5 py-2.5 text-xs font-black uppercase tracking-widest">
+              Ajouter l'ebook
+            </button>
+            {state ? (
+              <p className={`text-xs font-semibold ${state.status === "success" ? "text-emerald-400" : "text-rose-400"}`}>
+                {state.message}
+              </p>
+            ) : null}
+          </div>
+        </form>
+      </div>
+
+      <div className="space-y-4">
+        {data.nutritionEbooks.length === 0 ? (
+          <div className="rounded-[18px] border border-white/5 bg-white/[0.01] p-5 text-sm text-slate-400">
+            Aucun ebook nutritionnel enregistré pour le moment.
+          </div>
+        ) : (
+          data.nutritionEbooks.map((ebook) => (
+            <div key={ebook.id} className="rounded-[20px] border border-white/5 bg-white/[0.01] p-5">
+              <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="text-base font-bold uppercase tracking-tight text-white">{ebook.title}</h3>
+                    {ebook.eyebrow ? (
+                      <span className="rounded-full bg-[var(--accent)]/15 px-2.5 py-0.5 text-[10px] font-black uppercase text-[var(--accent)]">
+                        {ebook.eyebrow}
+                      </span>
+                    ) : null}
+                  </div>
+                  <p className="mt-1 font-mono text-[11px] uppercase text-slate-500">{ebook.fileName}</p>
+                  <div className="mt-2 flex flex-wrap gap-3 text-[10px] font-bold uppercase tracking-[0.14em] text-slate-600">
+                    <span>Ordre {ebook.sortOrder}</span>
+                    <span>{ebook.chosenCount} choix utilisateur{ebook.chosenCount > 1 ? "s" : ""}</span>
+                    <span>Màj {formatDate(ebook.updatedAt)}</span>
+                  </div>
+                </div>
+                <a href={ebook.fileUrl} target="_blank" rel="noreferrer" className="app-button-ghost px-4 py-2 text-[10px] font-black uppercase tracking-widest text-slate-100 transition hover:border-[var(--accent)] hover:text-[var(--accent)]">
+                  Ouvrir le PDF
+                </a>
+              </div>
+
+              <form action={handleSave} className="grid gap-3 lg:grid-cols-2">
+                <input type="hidden" name="ebookId" value={ebook.id} />
+                <input type="hidden" name="currentFileName" value={ebook.fileName} />
+                <input type="hidden" name="currentFileUrl" value={ebook.fileUrl} />
+                <input name="title" defaultValue={ebook.title} required className="field" />
+                <input name="eyebrow" defaultValue={ebook.eyebrow ?? ""} className="field" />
+                <textarea name="description" defaultValue={ebook.description} required className="field min-h-28 lg:col-span-2" />
+                <input name="sortOrder" type="number" min={0} defaultValue={ebook.sortOrder} className="field" />
+                <input name="ebookFile" type="file" accept="application/pdf,.pdf" className="field file:mr-3 file:rounded-full file:border-0 file:bg-[var(--accent)] file:px-3 file:py-1.5 file:text-xs file:font-black file:text-black" />
+                <div className="lg:col-span-2 flex flex-wrap items-center justify-between gap-3 pt-1">
+                  <button type="submit" className="app-button-accent px-5 py-2.5 text-xs font-black uppercase tracking-widest">
+                    Enregistrer les modifications
+                  </button>
+                  <AdminDangerConfirmForm
+                    action={adminDeleteNutritionEbookAction.bind(null, ebook.id)}
+                    title="Supprimer l'ebook"
+                    description={`L'ebook ${ebook.title} sera supprimé du back office et de la bibliothèque.`}
+                  />
+                </div>
+              </form>
+            </div>
+          ))
+        )}
+      </div>
+    </div>
+  );
+}
+
 /* ─────────────────────────── main component ─────────────────────────── */
 
 export function AdminBackoffice({ data }: { data: AdminData }) {
@@ -864,6 +975,7 @@ export function AdminBackoffice({ data }: { data: AdminData }) {
           {activeTab === "submissions"   && <SubmissionsPanel data={data} />}
           {activeTab === "programs"      && <ProgramsPanel data={data} />}
           {activeTab === "subscriptions" && <SubscriptionsPanel data={data} />}
+          {activeTab === "ebooks"        && <NutritionEbooksPanel data={data} />}
           {activeTab === "import"        && <ImportPanel data={data} />}
         </main>
       </div>

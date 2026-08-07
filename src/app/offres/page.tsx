@@ -5,7 +5,7 @@ import { getCurrentUser } from "@/lib/auth";
 
 export const metadata: Metadata = {
   title: "100T | Offres",
-  description: "Découvrez les formules 100T : Essentielle, Essentielle annuelle et Premium.",
+  description: "Découvrez les formules 100T : ONE et PLUS.",
 };
 
 type Offer = {
@@ -24,49 +24,37 @@ type Offer = {
 
 const offers: Offer[] = [
   {
-    name: "Offre Essentielle",
+    name: "ONE",
+    planKey: "ESSENTIELLE_ANNUELLE",
+    price: "19,90 €",
+    cadence: "/ mois",
+    commitment: "engagement 12 mois",
+    features: [
+      "1 coach pendant toute la durée de l'abonnement",
+      "1 programme actif à la fois",
+      "1 ebook nutritionnel offert",
+      "Accès à la plateforme 100T",
+      "Formule pensée pour un accompagnement stable sur l'année",
+    ],
+    eyebrow: "Recommandée",
+    note: "La formule engagée pour rester avec le même coach sur la durée.",
+    accent: true,
+    extra: "Soit 238,80 € sur l'année.",
+  },
+  {
+    name: "PLUS",
     planKey: "ESSENTIELLE",
     price: "29,90 €",
     cadence: "/ mois",
     commitment: "sans engagement",
     features: [
-      "Accès à la plateforme",
+      "Possibilité de changer de coach chaque mois",
       "1 programme par mois",
-      "Accès à tous les coachs",
-      "1 ebook nutritionnel fourni par la plateforme",
-      "Changement de coach / programme possible tous les mois",
+      "1 ebook nutritionnel offert",
+      "Résiliation possible à la fin de chaque période",
+      "Recommandée pour les programmes de plusieurs mois",
     ],
-    note: "Offre principale, accessible au plus grand nombre.",
-  },
-  {
-    name: "Offre Essentielle annuelle",
-    planKey: "ESSENTIELLE_ANNUELLE",
-    eyebrow: "Recommandée",
-    price: "19,90 €",
-    cadence: "/ mois",
-    commitment: "facturation mensuelle · engagement 12 mois",
-    features: [
-      "Même contenu que l'offre Essentielle",
-      "Tarif réduit",
-      "Fidélisation sur l'année",
-    ],
-    note: "Offre principale, accessible au plus grand nombre.",
-    accent: true,
-    extra: "Soit 238,80 € sur l'année.",
-  },
-  {
-    name: "Offre Premium",
-    planKey: "PREMIUM",
-    price: "49,90 €",
-    cadence: "/ mois",
-    commitment: "sans engagement",
-    features: [
-      "3 programmes par mois",
-      "Accès à plusieurs coachs simultanément",
-      "Ebooks illimités",
-      "Liberté maximale d'utilisation",
-    ],
-    note: "Offre orientée utilisateurs très engagés.",
+    note: "La formule flexible pour changer de coach et suivre un programme sur plusieurs mois.",
   },
 ];
 
@@ -108,15 +96,15 @@ export default async function OffresPage() {
           <div>
             <p className="font-mono text-xs uppercase tracking-[0.28em] text-[#6b7f20]">Formules 100T</p>
             <h1 className="mt-4 max-w-4xl text-3xl font-black uppercase tracking-tighter text-[#101010] md:text-5xl">
-              Trois offres claires pour cadrer l'accès à la plateforme.
+              Deux offres claires pour choisir entre engagement et flexibilité.
             </h1>
             <p className="mt-4 max-w-2xl text-sm leading-6 text-black/64 md:text-base">
-              Une formule simple pour démarrer, une version annuelle plus rentable, et une offre premium pour les utilisateurs qui veulent plus de volume, plus de liberté et plus de contenu.
+              ONE est conçu pour un suivi stable avec le même coach pendant 12 mois. PLUS laisse la liberté de changer de coach chaque mois et convient mieux aux programmes longs.
             </p>
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="light-panel p-4">
-              <div className="font-mono text-2xl font-black text-[#101010]">3</div>
+              <div className="font-mono text-2xl font-black text-[#101010]">2</div>
               <div className="mt-2 text-[10px] font-bold uppercase tracking-[0.18em] text-black/42">Formules</div>
             </div>
             <div className="light-panel p-4">
@@ -170,7 +158,7 @@ export default async function OffresPage() {
               <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
                 <div className="space-y-2">
                   <p className="text-xl font-black text-[#101010]">{offer.note}</p>
-                  {offer.extra ? <p className="text-sm font-semibold text-black/70 md:text-base md:text-[var(--accent)]">{offer.extra}</p> : null}
+                  {offer.extra ? <p className="text-sm font-semibold text-black/70 md:text-base">{offer.extra}</p> : null}
                 </div>
                 <PlanCheckoutButton
                   plan={offer.planKey}
@@ -190,26 +178,21 @@ export default async function OffresPage() {
           <p className="font-mono text-xs uppercase tracking-[0.24em] text-[#6b7f20]">Lecture rapide</p>
           <h2 className="mt-3 text-2xl font-black uppercase tracking-tighter text-[#101010]">Quelle formule choisir ?</h2>
           <p className="mt-3 text-sm text-black/64 md:text-base">
-            L'Essentielle reste l'entrée la plus simple. L'annuelle baisse le prix mensuel. La Premium ouvre plus de volume pour les profils qui consomment plusieurs programmes chaque mois.
+            ONE convient si tu veux rester engagé avec le même coach sur 12 mois. PLUS est la formule à choisir si tu veux garder la possibilité de changer de coach chaque mois ou suivre un programme sur plusieurs mois sans engagement annuel.
           </p>
         </div>
 
         <div className="light-panel overflow-hidden p-2">
-          <div className="grid gap-px overflow-hidden rounded-[20px] bg-black/6 md:grid-cols-3">
+          <div className="grid gap-px overflow-hidden rounded-[20px] bg-black/6 md:grid-cols-2">
             <div className="bg-white p-5">
-              <p className="text-[10px] font-black uppercase tracking-[0.2em] text-black/42">Essentielle</p>
+              <p className="text-[10px] font-black uppercase tracking-[0.2em] text-black/42">PLUS</p>
               <p className="mt-3 text-xl font-black text-[#101010]">29,90 €</p>
-              <p className="mt-2 text-sm text-black/60">Souple, sans engagement.</p>
+              <p className="mt-2 text-sm text-black/60">Sans engagement, changement de coach possible.</p>
             </div>
             <div className="bg-[rgba(207,253,90,0.22)] p-5">
-              <p className="text-[10px] font-black uppercase tracking-[0.2em] text-[#5f7318]">Annuelle</p>
+              <p className="text-[10px] font-black uppercase tracking-[0.2em] text-[#5f7318]">ONE</p>
               <p className="mt-3 text-xl font-black text-[#101010]">19,90 €</p>
-              <p className="mt-2 text-sm text-black/70">Mensuel · engagement 12 mois.</p>
-            </div>
-            <div className="bg-white p-5">
-              <p className="text-[10px] font-black uppercase tracking-[0.2em] text-black/42">Premium</p>
-              <p className="mt-3 text-xl font-black text-[#101010]">49,90 €</p>
-              <p className="mt-2 text-sm text-black/60">Volume et liberté maximum.</p>
+              <p className="mt-2 text-sm text-black/70">19,90 €/mois avec engagement 12 mois.</p>
             </div>
           </div>
         </div>

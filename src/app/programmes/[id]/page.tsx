@@ -75,8 +75,8 @@ export default async function ProgrammeDetailPage({ params }: { params: Promise<
       ? [{ label: "Par séance", value: `~${program.submissionMeta.avgSessionMinutes} min` }]
       : []),
     ...(totalSessions ? [{ label: "Séances", value: `${totalSessions} au total` }] : []),
-    ...(hasPdfs
-      ? [{ label: "PDF", value: `${program.monthlyPdfs.length} mensuel${program.monthlyPdfs.length > 1 ? "s" : ""}` }]
+    ...(program.submissionMeta?.durationMonths
+      ? [{ label: "Contenu", value: "Nouveau contenu chaque mois" }]
       : []),
   ];
 
@@ -160,17 +160,20 @@ export default async function ProgrammeDetailPage({ params }: { params: Promise<
             <p className="text-sm leading-[1.85] text-black/72">{program.description}</p>
           </div>
 
-          {/* Monthly PDFs – verrouillage progressif par mois d'abonnement */}
+          {/* Monthly content – verrouillage progressif par mois d'abonnement */}
           {hasPdfs && (
             <div className="rounded-[22px] border border-black/8 bg-white p-6 shadow-[0_18px_40px_rgba(0,0,0,0.06)]">
               <SectionLabel>
-                PDFs mensuels
+                Contenu mensuel du programme
                 {canAccess && unlockedMonths !== null && (
                   <span className="ml-2 rounded-full bg-[var(--accent)]/15 px-2.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--accent)]">
                     Mois {unlockedMonths} débloqué{unlockedMonths > 1 ? "s" : ""}
                   </span>
                 )}
               </SectionLabel>
+              <p className="mb-4 text-sm leading-6 text-black/60">
+                Ce programme se déroule sur {program.submissionMeta?.durationMonths ?? program.monthlyPdfs.length} mois avec un nouveau contenu disponible chaque mois.
+              </p>
 
               {canAccess ? (
                 <div className="grid gap-3 sm:grid-cols-2">
@@ -236,7 +239,7 @@ export default async function ProgrammeDetailPage({ params }: { params: Promise<
               ) : (
                 <div className="rounded-[14px] border border-black/8 bg-[#f8f8f5] p-5 text-center">
                   <p className="text-xs text-black/50">
-                    🔒 {program.monthlyPdfs.length} PDF{program.monthlyPdfs.length > 1 ? "s" : ""} disponible{program.monthlyPdfs.length > 1 ? "s" : ""} pour les abonnés
+                    🔒 Débloque le contenu mensuel du programme avec un abonnement actif.
                   </p>
                   <Link href={subscribeHref} className="mt-3 inline-block text-xs font-semibold text-[var(--accent)] hover:underline">
                     S&apos;abonner pour y accéder →

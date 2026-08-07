@@ -67,7 +67,7 @@ export default async function CoachPage({ params }: { params: Promise<{ slug: st
 
   if (!data.coach) notFound();
 
-  const { coach, isSubscribed, hasActivePlatformSub, selectedProgramIds, planLimit, selectionLimitReached, hasActiveSubElsewhere, switchPendingToThisCoach, user } = data;
+  const { coach, isSubscribed, hasActivePlatformSub, selectedProgramIds, planLimit, selectionLimitReached, hasActiveSubElsewhere, switchPendingToThisCoach, activeSubscription, user } = data;
 
   const socialLinks = [
     { label: "Instagram", href: coach.instagramUrl },
@@ -303,6 +303,13 @@ export default async function CoachPage({ params }: { params: Promise<{ slug: st
                             >
                               Voir le programme →
                             </Link>
+                          ) : activeSubscription?.plan === "ESSENTIELLE_ANNUELLE" && (program.submissionMeta?.durationMonths ?? 1) > 1 ? (
+                            <Link
+                              href="/offres"
+                              className="inline-flex w-full items-center justify-center rounded-full border border-[#101010] bg-white px-4 py-2.5 text-xs font-black uppercase tracking-[0.14em] text-[#101010] transition hover:bg-[#101010] hover:text-white"
+                            >
+                              Offre PLUS requise
+                            </Link>
                           ) : (
                             // Has active sub, can select
                             <SelectProgramButton
@@ -364,6 +371,9 @@ export default async function CoachPage({ params }: { params: Promise<{ slug: st
                     Abonnement actif
                   </div>
                   <p className="text-sm text-black/62">Sélectionne un programme ci-dessus pour ce mois.</p>
+                  {activeSubscription?.plan === "ESSENTIELLE_ANNUELLE" ? (
+                    <p className="mt-1 text-xs text-black/48">Les programmes de plusieurs mois nécessitent l'offre PLUS.</p>
+                  ) : null}
                 </div>
                 <div className="flex h-11 w-11 items-center justify-center rounded-[14px] bg-[var(--accent)]/24 text-black">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} className="h-5 w-5">

@@ -1,13 +1,15 @@
 "use client";
 
-import { useState } from "react";
+import { useActionState, useState } from "react";
+import { useFormStatus } from "react-dom";
 import Link from "next/link";
 
-import { cancelSubscriptionAction, cancelPendingCoachSwitchAction } from "@/lib/actions";
+import { cancelSubscriptionAction, cancelPendingCoachSwitchAction, deleteOwnAccountAction } from "@/lib/actions";
 import { PLATFORM_MONTHLY_PRICE } from "@/lib/domain";
 import { MonthlyProgramSelector } from "@/components/monthly-program-selector";
 import type { DifficultyValue } from "@/lib/domain";
 import { difficultyLabels, formatDate, formatDuration, formatPrice } from "@/lib/utils";
+import { initialActionState } from "@/lib/validations";
 
 /* ─────────────────── types ─────────────────── */
 
@@ -107,6 +109,63 @@ const NAV: Array<{ id: TabId; label: string; icon: keyof typeof ICONS }> = [
   { id: "selection",  label: "Sélection du mois", icon: "selection" },
 ];
 
+function ActionMessage({ message, status }: { message?: string; status: "idle" | "success" | "error" }) {
+  if (!message || status === "idle") return null;
+
+  return (
+    <div
+      className={`rounded-[14px] border px-4 py-3 text-sm ${
+        status === "success"
+          ? "border-emerald-400/20 bg-emerald-400/8 text-emerald-100"
+          : "border-rose-400/20 bg-rose-400/8 text-rose-100"
+      }`}
+    >
+      {message}
+    </div>
+  );
+}
+
+function PendingDeleteButton() {
+  const { pending } = useFormStatus();
+
+  return (
+    <button
+      type="submit"
+      disabled={pending}
+      className="rounded-full border border-rose-400/30 bg-rose-400/10 px-5 py-2.5 text-xs font-black uppercase tracking-[0.16em] text-rose-100 transition hover:bg-rose-400/20 disabled:opacity-50"
+    >
+      {pending ? "Suppression..." : "Supprimer mon compte"}
+    </button>
+  );
+}
+
+function DeleteAccountSection() {
+  const [state, action] = useActionState(deleteOwnAccountAction, initialActionState);
+
+  return (
+    <section className="rounded-[20px] border border-rose-400/18 bg-rose-400/[0.05] p-5">
+      <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-rose-300">Zone sensible</p>
+      <h3 className="mt-2 text-lg font-black uppercase tracking-tight text-white">Supprimer mon compte</h3>
+      <p className="mt-2 max-w-2xl text-sm leading-6 text-white/60">
+        Cette action supprime définitivement ton espace client, tes sélections mensuelles et tes accès. Si un abonnement Stripe est encore actif, il est résilié avant la suppression.
+      </p>
+      <form action={action} className="mt-4 space-y-3">
+        <label className="block space-y-2">
+          <span className="text-sm text-white/70">Tape SUPPRIMER pour confirmer</span>
+          <input
+            name="confirmDeletion"
+            className="field max-w-md"
+            placeholder="SUPPRIMER"
+            autoComplete="off"
+          />
+        </label>
+        <ActionMessage message={state.message} status={state.status} />
+        <PendingDeleteButton />
+      </form>
+    </section>
+  );
+}
+
 /* ─────────────────── panels ─────────────────── */
 
 function DashboardPanel({ data }: { data: DashboardData }) {
@@ -152,6 +211,22 @@ function DashboardPanel({ data }: { data: DashboardData }) {
           </div>
         </div>
       )}
+
+      <section className="rounded-[20px] border border-white/5 bg-white/[0.01] p-5">
+        <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-[var(--accent)]">Nutrition</p>
+        <h3 className="mt-2 text-lg font-black uppercase tracking-tight text-white">Bibliothèque d'ebooks</h3>
+        <p className="mt-2 max-w-2xl text-sm leading-6 text-white/58">
+          Accède à la page ebooks nutritionnels pour choisir ton guide. Le premier téléchargement verrouille définitivement ton choix.
+        </p>
+        <Link
+          href="/ebooks-nutrition"
+          className="mt-4 inline-flex rounded-full border border-white/12 bg-white/[0.03] px-5 py-2.5 text-xs font-black uppercase tracking-[0.14em] text-white transition hover:border-[var(--accent)]/40 hover:text-[var(--accent)]"
+        >
+          Voir les ebooks nutrition
+        </Link>
+      </section>
+
+      <DeleteAccountSection />
     </main>
   );
 }

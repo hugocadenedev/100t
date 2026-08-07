@@ -60,7 +60,7 @@ export default function PlanCheckoutButton({
       >
         {loading ? "Redirection…" : children}
       </button>
-      {error && <p className="mt-2 text-sm text-red-500">{error}</p>}
+      {error && <p className="mt-2 text-sm font-medium text-red-700">{error}</p>}
     </div>
   );
 }

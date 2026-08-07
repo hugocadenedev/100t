@@ -1,9 +1,76 @@
 import "server-only";
 
+import { readdir } from "node:fs/promises";
+import path from "node:path";
+
 import { PLAN_MONTHLY_LIMIT } from "@/lib/domain";
+import { NUTRITION_EBOOK_METADATA } from "@/lib/nutrition-ebooks";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
 import { fullName, getUnlockedMonths } from "@/lib/utils";
+
+const NUTRITION_EBOOKS_PUBLIC_DIR = "/uploads/pdfs";
+const NUTRITION_EBOOKS_ABSOLUTE_DIR = path.join(process.cwd(), "public", "uploads", "pdfs");
+
+async function listNutritionPdfFiles() {
+  try {
+    const files = await readdir(NUTRITION_EBOOKS_ABSOLUTE_DIR, { withFileTypes: true });
+
+    return files
+      .filter((entry) => entry.isFile() && entry.name.toLowerCase().endsWith(".pdf"))
+      .map((entry) => entry.name)
+      .sort((left, right) => left.localeCompare(right, "fr"));
+  } catch {
+    return [];
+  }
+}
+
+async function ensureNutritionEbooksSeeded() {
+  const fileNames = await listNutritionPdfFiles();
+
+  if (!fileNames.length) {
+    return [];
+  }
+
+  const metadataByFileName = new Map(
+    NUTRITION_EBOOK_METADATA.map((item) => [item.fileName, item]),
+  );
+
+  const existing = await prisma.nutritionEbook.findMany({
+    select: {
+      fileName: true,
+    },
+  });
+
+  const existingFileNames = new Set(existing.map((item) => item.fileName));
+  const missingFileNames = fileNames.filter((fileName) => !existingFileNames.has(fileName));
+
+  if (missingFileNames.length) {
+    await prisma.$transaction(
+      missingFileNames.map((fileName, index) => {
+        const metadata = metadataByFileName.get(fileName);
+
+        return prisma.nutritionEbook.upsert({
+          where: {
+            fileName,
+          },
+          update: {},
+          create: {
+            fileName,
+            fileUrl: `${NUTRITION_EBOOKS_PUBLIC_DIR}/${fileName}`,
+            title: metadata?.title ?? fileName.replace(/\.pdf$/i, ""),
+            description: metadata?.description ?? "Ajoute une description dans le back office admin.",
+            eyebrow: metadata?.eyebrow ?? "Nutrition",
+            sortOrder: metadata?.order ?? existing.length + index + 1,
+            isActive: true,
+          },
+        });
+      }),
+    );
+  }
+
+  return fileNames;
+}
 
 type MarketplaceSort = "popular" | "price-asc" | "price-desc" | "newest";
 type MarketplacePrice = "all" | "under-30" | "30-45" | "45-plus";
@@ -225,9 +292,9 @@ export async function getCoachPageData(slug: string) {
   const selectedProgramIds = new Set(monthlySelections.map((s) => s.programId));
 
   // Plan monthly limit
-  const planLimit = activeSubscription ? (
-    activeSubscription.plan === "PREMIUM" ? 3 : 1
-  ) : 0;
+  const planLimit = activeSubscription
+    ? (PLAN_MONTHLY_LIMIT[activeSubscription.plan ?? "ESSENTIELLE"] ?? 1)
+    : 0;
   const selectionLimitReached = selectedProgramIds.size >= planLimit;
 
   // Can the user subscribe to this coach?
@@ -592,6 +659,8 @@ export async function getCoachStudioData(userId: string) {
 }
 
 export async function getAdminDashboardData() {
+  const availableNutritionFiles = await ensureNutritionEbooksSeeded();
+
   const [
     totalUsers,
     totalSubscribers,
@@ -611,6 +680,7 @@ export async function getAdminDashboardData() {
     subscriptions,
     programSubmissions,
     categories,
+    nutritionEbooks,
   ] = await Promise.all([
     prisma.user.count(),
     prisma.user.count({ where: { role: "USER" } }),
@@ -723,6 +793,24 @@ export async function getAdminDashboardData() {
         },
       },
     }),
+    prisma.nutritionEbook.findMany({
+      where: {
+        fileName: {
+          in: availableNutritionFiles,
+        },
+      },
+      orderBy: [
+        { sortOrder: "asc" },
+        { updatedAt: "desc" },
+      ],
+      include: {
+        _count: {
+          select: {
+            chosenBy: true,
+          },
+        },
+      },
+    }),
   ]);
 
   return {
@@ -782,5 +870,108 @@ export async function getAdminDashboardData() {
       createdAt: cat.createdAt,
       coachCount: cat._count.coaches,
     })),
+    nutritionEbooks: nutritionEbooks.map((ebook: (typeof nutritionEbooks)[number]) => ({
+      id: ebook.id,
+      title: ebook.title,
+      description: ebook.description,
+      eyebrow: ebook.eyebrow,
+      sortOrder: ebook.sortOrder,
+      fileName: ebook.fileName,
+      fileUrl: ebook.fileUrl,
+      isActive: ebook.isActive,
+      updatedAt: ebook.updatedAt,
+      chosenCount: ebook._count.chosenBy,
+    })),
+  };
+}
+
+export async function getNutritionEbooks() {
+  const availableFileNames = await ensureNutritionEbooksSeeded();
+
+  if (!availableFileNames.length) {
+    return [];
+  }
+
+  const ebooks = await prisma.nutritionEbook.findMany({
+    where: {
+      isActive: true,
+      fileName: {
+        in: availableFileNames,
+      },
+    },
+    orderBy: [
+      { sortOrder: "asc" },
+      { updatedAt: "desc" },
+    ],
+    select: {
+      id: true,
+      fileName: true,
+      fileUrl: true,
+      title: true,
+      description: true,
+      eyebrow: true,
+      sortOrder: true,
+    },
+  });
+
+  return ebooks.map((ebook) => ({
+    id: ebook.id,
+    fileName: ebook.fileName,
+    title: ebook.title,
+    description: ebook.description,
+    eyebrow: ebook.eyebrow ?? "Nutrition",
+    order: ebook.sortOrder,
+    href: ebook.fileUrl,
+  }));
+}
+
+export async function getNutritionEbookLibraryData(userId: string) {
+  const [ebooks, user, subscription] = await Promise.all([
+    getNutritionEbooks(),
+    prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        id: true,
+        role: true,
+        nutritionEbookId: true,
+        nutritionEbookChosenAt: true,
+        firstName: true,
+        lastName: true,
+        nutritionEbook: {
+          select: {
+            id: true,
+            title: true,
+            fileUrl: true,
+          },
+        },
+      },
+    }),
+    prisma.subscription.findUnique({
+      where: { subscriberId: userId },
+      select: {
+        plan: true,
+        currentPeriodEnd: true,
+      },
+    }),
+  ]);
+
+  const hasActiveEligibleSubscription = Boolean(
+    user?.role === "USER" && subscription && subscription.currentPeriodEnd > new Date(),
+  );
+
+  return {
+    user: user
+      ? {
+          ...user,
+          displayName: fullName(user.firstName, user.lastName),
+        }
+      : null,
+    ebooks,
+    hasActiveEligibleSubscription,
+    selectedEbook: user?.nutritionEbookId ?? null,
+    selectedEbookTitle: user?.nutritionEbook?.title ?? null,
+    selectedEbookUrl: user?.nutritionEbook?.fileUrl ?? null,
+    selectedAt: user?.nutritionEbookChosenAt ?? null,
+    activePlanName: subscription?.plan ?? null,
   };
 }

@@ -72,7 +72,7 @@ export function SubscribeModal({
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(0,0,0,0.82)] p-4">
           <div className="w-full max-w-lg rounded-[26px] border border-white/8 bg-[var(--surface)] p-6 shadow-[0_28px_100px_rgba(0,0,0,0.52)]">
             <div className="space-y-2">
-              <p className="text-xs font-semibold uppercase tracking-[0.25em] text-[var(--accent)]">Paiement sécurisé</p>
+              <p className="text-xs font-semibold uppercase tracking-[0.25em] text-white/72">Paiement sécurisé</p>
               <h3 className="text-3xl font-black uppercase tracking-tight text-white">Confirmer l'abonnement</h3>
               <p className="max-w-md text-sm leading-7 text-white/62">
                 Tu vas activer ton abonnement 100T avec {coachName} comme coach de référence. Tu pourras ensuite sélectionner tes programmes selon les règles de ton offre. Le paiement est traité de manière sécurisée via Stripe.
@@ -168,7 +168,7 @@ export function SwitchCoachModal({
           <div className="w-full max-w-lg rounded-[26px] border border-white/8 bg-[var(--surface)] p-6 shadow-[0_28px_100px_rgba(0,0,0,0.52)]">
             {success ? (
               <div className="space-y-4">
-                <p className="text-xs font-semibold uppercase tracking-[0.25em] text-[var(--accent)]">Changement programmé</p>
+                <p className="text-xs font-semibold uppercase tracking-[0.25em] text-white/72">Changement programmé</p>
                 <h3 className="text-2xl font-black uppercase tracking-tight text-white">{coachName}</h3>
                 <p className="text-sm leading-7 text-white/62">{success}</p>
                 <button
@@ -182,7 +182,7 @@ export function SwitchCoachModal({
             ) : (
               <>
                 <div className="space-y-2">
-                  <p className="text-xs font-semibold uppercase tracking-[0.25em] text-[var(--accent)]">Changer de coach</p>
+                  <p className="text-xs font-semibold uppercase tracking-[0.25em] text-white/72">Changer de coach</p>
                   <h3 className="text-3xl font-black uppercase tracking-tight text-white">Confirmer le changement</h3>
                   <p className="max-w-md text-sm leading-7 text-white/62">
                     Ton abonnement actuel continuera jusqu&apos;à la fin de la période en cours. Dès le prochain renouvellement tu accèderas aux programmes de <strong className="text-white">{coachName}</strong>.

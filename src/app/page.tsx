@@ -33,7 +33,7 @@ const faqItems = [
   {
     question: "Puis-je sélectionner plusieurs programmes dans le même mois ?",
     answer:
-      "Oui, si ta formule le permet. L'offre Essentielle donne accès à 1 programme par mois, tandis que la Premium permet jusqu'à 3 sélections mensuelles.",
+      "Les formules ONE et PLUS donnent accès à 1 programme par mois. Si un programme dure plusieurs mois, l'offre PLUS est requise pour permettre une sortie souple à la fin du programme.",
   },
   {
     question: "Puis-je annuler mon abonnement à tout moment ?",
@@ -134,15 +134,15 @@ export default async function Home() {
                   ) : null}
                   <div className="absolute inset-0 bg-gradient-to-t from-[rgba(17,17,17,0.82)] via-[rgba(17,17,17,0.08)] to-transparent" />
                   <div className="absolute left-4 top-4 rounded-full bg-white/84 px-3 py-1 text-[10px] uppercase tracking-[0.16em] text-black/70 backdrop-blur-md">
-                    {featuredDisciplines[index] || coach.discipline}
+                    {(coach.specialities?.split(",").map((item: string) => item.trim()).filter(Boolean)[0]) || featuredDisciplines[index] || coach.discipline}
                   </div>
                 </div>
                 <div className="p-5">
                   <h3 className="font-condensed text-[2rem] uppercase leading-none tracking-[-0.03em] text-[#111111]">
-                    {coach.discipline}
+                    {coach.displayName}
                   </h3>
                   <p className="mt-3 line-clamp-3 text-sm leading-6 text-black/62">
-                    {coach.headline}
+                    {`Coach spécialisé en ${(coach.specialities?.split(",").map((item: string) => item.trim()).filter(Boolean)[0]) || coach.discipline}`}
                   </p>
                   <Link
                     href={`/coach/${coach.slug}`}

@@ -785,32 +785,45 @@ export function CoachStudioClient({ studio, categories = [] }: { studio: StudioD
               </div>
               <div className="space-y-2 md:col-span-2">
                 <label className="text-sm text-white/70">Spécialités</label>
-                <input type="hidden" name="specialities" value={selectedSpecialities.join(", ")} />
-                <div className="flex flex-wrap gap-2">
-                  {categories.map((cat) => {
-                    const isSelected = selectedSpecialities.includes(cat.name);
-                    return (
-                      <button
-                        key={cat.id}
-                        type="button"
-                        onClick={() =>
-                          setSelectedSpecialities((prev) =>
-                            isSelected ? prev.filter((s) => s !== cat.name) : [...prev, cat.name],
-                          )
-                        }
-                        className={`rounded-full border px-3 py-1.5 text-xs font-semibold transition ${
-                          isSelected
-                            ? "border-[var(--accent)] bg-[var(--accent)]/10 text-[var(--accent)]"
-                            : "border-white/10 bg-white/[0.03] text-white/60 hover:border-white/30 hover:text-white/80"
-                        }`}
-                      >
-                        {cat.name}
-                      </button>
-                    );
-                  })}
-                </div>
-                {categories.length === 0 && (
-                  <p className="text-xs text-white/40">Aucune catégorie configurée par l&apos;administration.</p>
+                {categories.length > 0 ? (
+                  <>
+                    <input type="hidden" name="specialities" value={selectedSpecialities.join(", ")} />
+                    <div className="flex flex-wrap gap-2">
+                      {categories.map((cat) => {
+                        const isSelected = selectedSpecialities.includes(cat.name);
+                        return (
+                          <button
+                            key={cat.id}
+                            type="button"
+                            onClick={() =>
+                              setSelectedSpecialities((prev) =>
+                                isSelected ? prev.filter((s) => s !== cat.name) : [...prev, cat.name],
+                              )
+                            }
+                            className={`rounded-full border px-3 py-1.5 text-xs font-semibold transition ${
+                              isSelected
+                                ? "border-[var(--accent)] bg-[var(--accent)]/10 text-[var(--accent)]"
+                                : "border-white/10 bg-white/[0.03] text-white/60 hover:border-white/30 hover:text-white/80"
+                            }`}
+                          >
+                            {cat.name}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <input
+                      name="specialities"
+                      defaultValue={studio.coach.specialities}
+                      className="field"
+                      required
+                    />
+                    <p className="text-xs text-white/40">
+                      Aucune catégorie n&apos;est configurée dans l&apos;administration. Saisis tes spécialités manuellement.
+                    </p>
+                  </>
                 )}
               </div>
               <div className="space-y-2">
