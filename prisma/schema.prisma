@@ -66,6 +66,7 @@ model NutritionEbook {
   id          String   @id @default(cuid())
   title       String
   description String
+  coverImageUrl String?
   eyebrow     String?
   sortOrder   Int      @default(0)
   fileName    String   @unique

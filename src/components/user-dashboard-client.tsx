@@ -81,6 +81,13 @@ type DashboardData = {
   monthlySelections: MonthlySelection[];
   activePlanLimit: number;
   currentMonthSelectionCount: number;
+  ebook: {
+    title: string;
+    description: string;
+    fileUrl: string;
+    coverImageUrl: string | null;
+    chosenAt: Date | null;
+  } | null;
 };
 
 /* ─────────────────── icon ─────────────────── */
@@ -98,15 +105,17 @@ const ICONS = {
   coaches:       "M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75",
   programs:      "M4 19.5A2.5 2.5 0 0 1 6.5 17H20M4 19.5V5A2.5 2.5 0 0 1 6.5 2.5H20v19H6.5A2.5 2.5 0 0 1 4 19.5z",
   selection:     "M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01",
+  ebook:        "M4 5a2 2 0 0 1 2-2h14v18H6a2 2 0 0 0-2 2m0-18v18m0-18h14",
 };
 
-type TabId = "dashboard" | "coaches" | "programs" | "selection";
+type TabId = "dashboard" | "coaches" | "programs" | "selection" | "ebook";
 
 const NAV: Array<{ id: TabId; label: string; icon: keyof typeof ICONS }> = [
   { id: "dashboard",  label: "Vue d'ensemble",   icon: "dashboard" },
   { id: "coaches",    label: "Mes coachs",        icon: "coaches" },
   { id: "programs",   label: "Programmes",        icon: "programs" },
   { id: "selection",  label: "Sélection du mois", icon: "selection" },
+  { id: "ebook",      label: "Mon ebook",         icon: "ebook" },
 ];
 
 function ActionMessage({ message, status }: { message?: string; status: "idle" | "success" | "error" }) {
@@ -417,6 +426,47 @@ function SelectionPanel({ data, availablePrograms }: { data: DashboardData; avai
   );
 }
 
+function EbookPanel({ data }: { data: DashboardData }) {
+  return (
+    <main className="flex-1 overflow-y-auto p-5 lg:p-8 space-y-6">
+      <div className="border-b border-white/6 pb-5">
+        <p className="font-mono text-[10px] uppercase tracking-[0.28em] text-[var(--accent)]">Nutrition</p>
+        <h2 className="mt-1 text-2xl font-black uppercase tracking-tighter text-white">Mon ebook</h2>
+        <p className="mt-1.5 text-sm text-slate-400">Retrouve ici ton ebook nutritionnel et télécharge-le à nouveau.</p>
+      </div>
+      {data.ebook ? (
+        <section className="max-w-2xl rounded-[20px] border border-white/5 bg-white/[0.01] p-6">
+          {data.ebook.coverImageUrl ? (
+            <img src={data.ebook.coverImageUrl} alt="" className="mb-5 aspect-[16/9] w-full rounded-[16px] object-cover" />
+          ) : null}
+          <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-[var(--accent)]">Ebook sélectionné</p>
+          <h3 className="mt-2 text-2xl font-black uppercase tracking-tight text-white">{data.ebook.title}</h3>
+          <p className="mt-3 text-sm leading-6 text-white/60">{data.ebook.description}</p>
+          {data.ebook.chosenAt ? (
+            <p className="mt-4 text-xs uppercase tracking-[0.16em] text-white/35">Choisi le {formatDate(data.ebook.chosenAt)}</p>
+          ) : null}
+          <a
+            href={data.ebook.fileUrl}
+            target="_blank"
+            rel="noreferrer"
+            className="mt-5 inline-flex rounded-full bg-[var(--accent)] px-5 py-3 text-xs font-black uppercase tracking-[0.14em] text-[var(--accent-foreground)] transition hover:opacity-90"
+          >
+            Télécharger mon ebook
+          </a>
+        </section>
+      ) : (
+        <section className="max-w-2xl rounded-[20px] border border-white/5 bg-white/[0.008] p-6">
+          <h3 className="text-xl font-black uppercase tracking-tight text-white">Aucun ebook sélectionné</h3>
+          <p className="mt-3 text-sm leading-6 text-white/55">Choisis ton ebook nutritionnel pour le retrouver ensuite directement dans cet onglet.</p>
+          <Link href="/ebooks-nutrition" className="mt-5 inline-flex rounded-full border border-white/12 bg-white/[0.03] px-5 py-3 text-xs font-black uppercase tracking-[0.14em] text-white transition hover:border-[var(--accent)]/40 hover:text-[var(--accent)]">
+            Choisir mon ebook
+          </Link>
+        </section>
+      )}
+    </main>
+  );
+}
+
 /* ─────────────────── main component ─────────────────── */
 
 export function UserDashboardClient({
@@ -487,6 +537,7 @@ export function UserDashboardClient({
         {activeTab === "coaches"    && <CoachesPanel data={data} />}
         {activeTab === "programs"   && <ProgramsPanel data={data} />}
         {activeTab === "selection"  && <SelectionPanel data={data} availablePrograms={availablePrograms} />}
+        {activeTab === "ebook"      && <EbookPanel data={data} />}
       </div>
     </div>
   );

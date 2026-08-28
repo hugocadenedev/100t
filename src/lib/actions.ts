@@ -303,6 +303,15 @@ async function deleteNutritionEbookFileIfPresent(fileUrl?: string | null) {
   }
 }
 
+async function deleteNutritionEbookCoverIfPresent(imageUrl?: string | null) {
+  if (!imageUrl || !imageUrl.startsWith("/uploads/ebook-covers/")) return;
+  try {
+    await unlink(getPublicAssetAbsolutePath(imageUrl));
+  } catch (error) {
+    if (!(error instanceof Error) || !("code" in error) || error.code !== "ENOENT") throw error;
+  }
+}
+
 async function deleteProgramPdfIfPresent(pdfUrl?: string | null) {
   if (!pdfUrl || !pdfUrl.startsWith(PROGRAM_PDF_PUBLIC_PREFIX)) {
     return;
@@ -971,7 +980,9 @@ export async function adminSaveNutritionEbookAction(_: ActionState, formData: Fo
     const sortOrder = Number(formData.get("sortOrder"));
     const currentFileName = normalizeOptionalString(String(formData.get("currentFileName") || ""));
     const currentFileUrl = normalizeOptionalString(String(formData.get("currentFileUrl") || ""));
+    const currentCoverImageUrl = normalizeOptionalString(String(formData.get("currentCoverImageUrl") || ""));
     const ebookFile = formData.get("ebookFile");
+    const coverImageFile = formData.get("coverImageFile");
 
     if (title.length < 3) {
       return { status: "error", message: "Le titre de l'ebook est requis." };
@@ -987,11 +998,28 @@ export async function adminSaveNutritionEbookAction(_: ActionState, formData: Fo
 
     let nextFileName = currentFileName;
     let nextFileUrl = currentFileUrl;
+    let nextCoverImageUrl = currentCoverImageUrl;
 
     if (ebookFile instanceof File && ebookFile.size > 0) {
       const uploaded = await persistNutritionEbookPdf(ebookFile);
       nextFileName = uploaded.fileName;
       nextFileUrl = uploaded.fileUrl;
+    }
+
+    if (coverImageFile instanceof File && coverImageFile.size > 0) {
+      const allowedTypes = ["image/jpeg", "image/png", "image/webp"];
+      if (!allowedTypes.includes(coverImageFile.type)) {
+        return { status: "error", message: "La couverture doit être au format JPG, PNG ou WebP." };
+      }
+      if (coverImageFile.size > 8 * 1024 * 1024) {
+        return { status: "error", message: "La couverture dépasse la limite de 8 Mo." };
+      }
+      const extension = coverImageFile.type === "image/png" ? "png" : coverImageFile.type === "image/webp" ? "webp" : "jpg";
+      const storedName = `${Date.now()}-${randomUUID()}.${extension}`;
+      const coverPath = path.join(process.cwd(), "public", "uploads", "ebook-covers", storedName);
+      await mkdir(path.dirname(coverPath), { recursive: true });
+      await writeFile(coverPath, Buffer.from(await coverImageFile.arrayBuffer()));
+      nextCoverImageUrl = `/uploads/ebook-covers/${storedName}`;
     }
 
     if (!nextFileName || !nextFileUrl) {
@@ -1017,12 +1045,16 @@ export async function adminSaveNutritionEbookAction(_: ActionState, formData: Fo
           sortOrder,
           fileName: nextFileName,
           fileUrl: nextFileUrl,
+          coverImageUrl: nextCoverImageUrl || null,
           isActive: true,
         },
       });
 
       if (currentFileUrl && nextFileUrl !== currentFileUrl) {
         await deleteNutritionEbookFileIfPresent(currentFileUrl);
+      }
+      if (currentCoverImageUrl && nextCoverImageUrl !== currentCoverImageUrl) {
+        await deleteNutritionEbookCoverIfPresent(currentCoverImageUrl);
       }
     } else {
       await prisma.nutritionEbook.create({
@@ -1033,6 +1065,7 @@ export async function adminSaveNutritionEbookAction(_: ActionState, formData: Fo
           sortOrder,
           fileName: nextFileName,
           fileUrl: nextFileUrl,
+          coverImageUrl: nextCoverImageUrl || null,
           isActive: true,
         },
       });
@@ -1060,6 +1093,7 @@ export async function adminDeleteNutritionEbookAction(ebookId: string, formData:
     select: {
       id: true,
       fileUrl: true,
+      coverImageUrl: true,
     },
   });
 
@@ -1079,6 +1113,7 @@ export async function adminDeleteNutritionEbookAction(ebookId: string, formData:
   ]);
 
   await deleteNutritionEbookFileIfPresent(ebook.fileUrl);
+  await deleteNutritionEbookCoverIfPresent(ebook.coverImageUrl);
 
   revalidatePath("/admin");
   revalidatePath("/ebooks-nutrition");

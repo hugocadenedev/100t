@@ -129,6 +129,7 @@ type AdminData = {
     sortOrder: number;
     fileName: string;
     fileUrl: string;
+    coverImageUrl: string | null;
     isActive: boolean;
     updatedAt: Date;
     chosenCount: number;
@@ -867,6 +868,7 @@ function NutritionEbooksPanel({ data }: { data: AdminData }) {
           <textarea name="description" required placeholder="Description visible dans la bibliothèque" className="field min-h-28 lg:col-span-2" />
           <input name="sortOrder" type="number" min={0} defaultValue={data.nutritionEbooks.length + 1} className="field" />
           <input name="ebookFile" type="file" accept="application/pdf,.pdf" className="field file:mr-3 file:rounded-full file:border-0 file:bg-[var(--accent)] file:px-3 file:py-1.5 file:text-xs file:font-black file:text-black" />
+          <input name="coverImageFile" type="file" accept="image/jpeg,image/png,image/webp" className="field file:mr-3 file:rounded-full file:border-0 file:bg-[var(--accent)] file:px-3 file:py-1.5 file:text-xs file:font-black file:text-black" />
           <div className="lg:col-span-2 flex items-center gap-3">
             <button type="submit" className="app-button-accent px-5 py-2.5 text-xs font-black uppercase tracking-widest">
               Ajouter l'ebook
@@ -889,6 +891,7 @@ function NutritionEbooksPanel({ data }: { data: AdminData }) {
           data.nutritionEbooks.map((ebook) => (
             <div key={ebook.id} className="rounded-[20px] border border-white/5 bg-white/[0.01] p-5">
               <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+                {ebook.coverImageUrl ? <img src={ebook.coverImageUrl} alt="" className="h-20 w-32 rounded-[12px] object-cover" /> : null}
                 <div>
                   <div className="flex flex-wrap items-center gap-2">
                     <h3 className="text-base font-bold uppercase tracking-tight text-white">{ebook.title}</h3>
@@ -915,11 +918,13 @@ function NutritionEbooksPanel({ data }: { data: AdminData }) {
                 <input type="hidden" name="ebookId" value={ebook.id} />
                 <input type="hidden" name="currentFileName" value={ebook.fileName} />
                 <input type="hidden" name="currentFileUrl" value={ebook.fileUrl} />
+                <input type="hidden" name="currentCoverImageUrl" value={ebook.coverImageUrl ?? ""} />
                 <input name="title" defaultValue={ebook.title} required className="field" />
                 <input name="eyebrow" defaultValue={ebook.eyebrow ?? ""} className="field" />
                 <textarea name="description" defaultValue={ebook.description} required className="field min-h-28 lg:col-span-2" />
                 <input name="sortOrder" type="number" min={0} defaultValue={ebook.sortOrder} className="field" />
                 <input name="ebookFile" type="file" accept="application/pdf,.pdf" className="field file:mr-3 file:rounded-full file:border-0 file:bg-[var(--accent)] file:px-3 file:py-1.5 file:text-xs file:font-black file:text-black" />
+                <input name="coverImageFile" type="file" accept="image/jpeg,image/png,image/webp" className="field file:mr-3 file:rounded-full file:border-0 file:bg-[var(--accent)] file:px-3 file:py-1.5 file:text-xs file:font-black file:text-black" />
                 <div className="lg:col-span-2 flex flex-wrap items-center gap-3 pt-1">
                   <button type="submit" className="app-button-accent px-5 py-2.5 text-xs font-black uppercase tracking-widest">
                     Enregistrer les modifications

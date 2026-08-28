@@ -500,7 +500,7 @@ export async function getUserDashboardData(userId: string) {
   const currentMonth = now.getMonth() + 1;
   const currentYear = now.getFullYear();
 
-  const [subscriptions, recentPrograms, monthlySelections, currentMonthSelectionCount] = await Promise.all([
+  const [subscriptions, recentPrograms, monthlySelections, currentMonthSelectionCount, user] = await Promise.all([
     prisma.subscription.findMany({
       where: {
         subscriberId: userId,
@@ -562,6 +562,20 @@ export async function getUserDashboardData(userId: string) {
     prisma.monthlyProgramSelection.count({
       where: { userId, month: currentMonth, year: currentYear },
     }),
+    prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        nutritionEbookChosenAt: true,
+        nutritionEbook: {
+          select: {
+            title: true,
+            description: true,
+            fileUrl: true,
+            coverImageUrl: true,
+          },
+        },
+      },
+    }),
   ]);
 
   const activeSubscription = subscriptions.find((subscription) => subscription.currentPeriodEnd > new Date());
@@ -601,6 +615,15 @@ export async function getUserDashboardData(userId: string) {
     })),
     activePlanLimit,
     currentMonthSelectionCount,
+    ebook: user?.nutritionEbook
+      ? {
+          title: user.nutritionEbook.title,
+          description: user.nutritionEbook.description,
+          fileUrl: user.nutritionEbook.fileUrl,
+          coverImageUrl: user.nutritionEbook.coverImageUrl,
+          chosenAt: user.nutritionEbookChosenAt,
+        }
+      : null,
   };
 }
 
@@ -893,6 +916,7 @@ export async function getAdminDashboardData() {
       sortOrder: ebook.sortOrder,
       fileName: ebook.fileName,
       fileUrl: ebook.fileUrl,
+      coverImageUrl: ebook.coverImageUrl,
       isActive: ebook.isActive,
       updatedAt: ebook.updatedAt,
       chosenCount: ebook._count.chosenBy,
@@ -924,6 +948,7 @@ export async function getNutritionEbooks() {
       fileUrl: true,
       title: true,
       description: true,
+      coverImageUrl: true,
       eyebrow: true,
       sortOrder: true,
     },
@@ -934,6 +959,7 @@ export async function getNutritionEbooks() {
     fileName: ebook.fileName,
     title: ebook.title,
     description: ebook.description,
+    coverImageUrl: ebook.coverImageUrl,
     eyebrow: ebook.eyebrow ?? "Nutrition",
     order: ebook.sortOrder,
     href: ebook.fileUrl,
@@ -956,7 +982,9 @@ export async function getNutritionEbookLibraryData(userId: string) {
           select: {
             id: true,
             title: true,
+            description: true,
             fileUrl: true,
+            coverImageUrl: true,
           },
         },
       },
