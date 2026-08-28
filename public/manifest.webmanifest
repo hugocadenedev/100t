@@ -1,0 +1,19 @@
+{
+  "name": "100T | Coaching sportif",
+  "short_name": "100T",
+  "description": "Marketplace française de coaching sportif par abonnement.",
+  "lang": "fr-FR",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#080808",
+  "theme_color": "#080808",
+  "icons": [
+    {
+      "src": "/logo-iphone.png",
+      "type": "image/png",
+      "sizes": "any",
+      "purpose": "any"
+    }
+  ]
+}

@@ -2160,12 +2160,22 @@ export async function addSubmissionPdfAction(_: ActionState, formData: FormData)
     }
 
     const pdfUrl = await persistPdf(pdfFile);
+    const previousPdf = await prisma.submissionPdf.findUnique({
+      where: { submissionId_monthNumber: { submissionId, monthNumber } },
+      select: { pdfUrl: true },
+    });
 
     await prisma.submissionPdf.upsert({
       where: { submissionId_monthNumber: { submissionId, monthNumber } },
       update: { pdfUrl, label },
       create: { submissionId, monthNumber, pdfUrl, label: label ?? null },
     });
+
+    if (previousPdf && previousPdf.pdfUrl !== pdfUrl) {
+      try {
+        await unlink(getPublicAssetAbsolutePath(previousPdf.pdfUrl));
+      } catch { /* ignore if file already gone */ }
+    }
 
     revalidatePath("/coach-studio");
     return { status: "success", message: `PDF du mois ${monthNumber} enregistré.` };
@@ -2183,11 +2193,18 @@ export async function removeSubmissionPdfAction(pdfId: string): Promise<void> {
       id: pdfId,
       submission: { coachId: coachProfile.id },
     },
-    select: { id: true, pdfUrl: true },
+    select: { id: true, pdfUrl: true, submission: { select: { id: true, status: true } } },
   });
   if (!pdf) return;
 
   await prisma.submissionPdf.delete({ where: { id: pdfId } });
+
+  if (pdf.submission.status === "APPROVED") {
+    await prisma.programSubmission.update({
+      where: { id: pdf.submission.id },
+      data: { status: "PENDING", adminNotes: null, reviewedAt: null },
+    });
+  }
 
   // Remove physical file
   try {
@@ -2196,6 +2213,47 @@ export async function removeSubmissionPdfAction(pdfId: string): Promise<void> {
   } catch { /* ignore if file already gone */ }
 
   revalidatePath("/coach-studio");
+}
+
+export async function removeProgramSubmissionAction(submissionId: string): Promise<void> {
+  const user = await requireApprovedCoachUser();
+  const coachProfile = user.coachProfile!;
+
+  const submission = await prisma.programSubmission.findFirst({
+    where: { id: submissionId, coachId: coachProfile.id },
+    include: { pdfs: true },
+  });
+  if (!submission) {
+    throw new Error("Dépôt introuvable.");
+  }
+
+  await prisma.programSubmission.delete({ where: { id: submissionId } });
+
+  for (const pdf of submission.pdfs) {
+    try {
+      await unlink(getPublicAssetAbsolutePath(pdf.pdfUrl));
+    } catch { /* ignore if file already gone */ }
+  }
+
+  if (submission.coverImageUrl) {
+    try {
+      await unlink(getPublicAssetAbsolutePath(submission.coverImageUrl));
+    } catch { /* ignore if file already gone */ }
+  }
+
+  if (submission.linkedProgramId) {
+    const program = await prisma.program.findFirst({
+      where: { id: submission.linkedProgramId, coachId: coachProfile.id },
+      select: { id: true, pdfUrl: true },
+    });
+    if (program) {
+      await prisma.program.delete({ where: { id: program.id } });
+      await deleteProgramPdfIfPresent(program.pdfUrl);
+    }
+  }
+
+  revalidatePath("/coach-studio");
+  revalidatePath(`/coach/${coachProfile.slug}`);
 }
 
 export async function adminReviewProgramSubmissionAction(

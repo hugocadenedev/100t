@@ -59,9 +59,11 @@ type AdminData = {
   coachApplications: Array<{
     id: string;
     displayName: string;
+    photoUrl: string | null;
     approvalStatus: string;
     discipline: string;
     headline: string;
+    bio: string;
     experienceYears: number;
     coachedClientsCount: number;
     city: string;
@@ -69,6 +71,16 @@ type AdminData = {
     country: string;
     addressLine1: string;
     specialities: string;
+    skills: string;
+    diplomas: string | null;
+    diplomaFileUrl: string | null;
+    phone: string | null;
+    instagramUrl: string | null;
+    tiktokUrl: string | null;
+    youtubeUrl: string | null;
+    linkedinUrl: string | null;
+    websiteUrl: string | null;
+    createdAt: Date;
     reviewNotes: string | null;
     user: { email: string };
   }>;
@@ -291,6 +303,7 @@ function ApplicationsPanel({ data }: { data: AdminData }) {
             <div key={coach.id} className="rounded-[20px] border border-white/6 bg-white/[0.01] p-5 lg:grid lg:grid-cols-[1.2fr_0.8fr] lg:gap-6">
               <div>
                 <div className="flex flex-wrap items-center gap-2">
+                  {coach.photoUrl && <img src={coach.photoUrl} alt="" className="h-12 w-12 rounded-full object-cover" />}
                   <h3 className="text-base font-bold text-white">{coach.displayName}</h3>
                   <span className={`rounded-full px-3 py-0.5 text-[10px] font-black uppercase ${coach.approvalStatus === "PENDING" ? "bg-amber-300/14 text-amber-100" : "bg-rose-400/12 text-rose-100"}`}>
                     {coach.approvalStatus === "PENDING" ? "En attente" : "Refusée"}
@@ -314,6 +327,55 @@ function ApplicationsPanel({ data }: { data: AdminData }) {
                 </div>
                 <div className="mt-3 text-sm text-slate-300">
                   <span className="font-semibold text-white">Spécialités : </span>{coach.specialities}
+                </div>
+                <div className="mt-3 rounded-[14px] border border-white/5 bg-white/[0.008] p-3 text-sm text-slate-300">
+                  <div className="font-semibold text-white">Bio</div>
+                  <p className="mt-1 whitespace-pre-wrap leading-6">{coach.bio}</p>
+                </div>
+                <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                  <div className="rounded-[14px] border border-white/5 bg-white/[0.008] p-3 text-sm text-slate-300">
+                    <div className="font-semibold text-white">Compétences</div>
+                    <p className="mt-1 whitespace-pre-wrap">{coach.skills || "Non renseignées"}</p>
+                  </div>
+                  <div className="rounded-[14px] border border-white/5 bg-white/[0.008] p-3 text-sm text-slate-300">
+                    <div className="font-semibold text-white">Diplômes</div>
+                    <p className="mt-1 whitespace-pre-wrap">
+                      {coach.diplomas
+                        ? (() => {
+                            try {
+                              const diplomas = JSON.parse(coach.diplomas) as unknown;
+                              return Array.isArray(diplomas) ? diplomas.join(", ") : coach.diplomas;
+                            } catch {
+                              return coach.diplomas;
+                            }
+                          })()
+                        : "Non renseignés"}
+                    </p>
+                    {coach.diplomaFileUrl ? (
+                      <a href={coach.diplomaFileUrl} target="_blank" rel="noreferrer" className="mt-2 inline-block text-xs font-bold uppercase tracking-wider text-[var(--accent)] hover:underline">
+                        Ouvrir le justificatif
+                      </a>
+                    ) : <p className="mt-2 text-xs text-slate-500">Aucun justificatif joint</p>}
+                  </div>
+                </div>
+                <div className="mt-3 rounded-[14px] border border-white/5 bg-white/[0.008] p-3 text-sm text-slate-300">
+                  <div className="font-semibold text-white">Coordonnées</div>
+                  <p className="mt-1">{coach.addressLine1 || "Adresse non renseignée"}</p>
+                  <p className="mt-1">{[coach.postalCode, coach.city, coach.country].filter(Boolean).join(" ") || "Localisation non renseignée"}</p>
+                  {coach.phone && <p className="mt-1">Téléphone : {coach.phone}</p>}
+                  <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs">
+                    {[
+                      ["Site", coach.websiteUrl],
+                      ["Instagram", coach.instagramUrl],
+                      ["TikTok", coach.tiktokUrl],
+                      ["YouTube", coach.youtubeUrl],
+                      ["LinkedIn", coach.linkedinUrl],
+                    ].filter((item): item is [string, string] => Boolean(item[1])).map(([label, url]) => (
+                      <a key={label} href={url} target="_blank" rel="noreferrer" className="text-[var(--accent)] hover:underline">
+                        {label}
+                      </a>
+                    ))}
+                  </div>
                 </div>
                 {coach.reviewNotes && (
                   <div className="mt-3 rounded-[14px] border border-white/5 bg-white/[0.01] p-3 text-sm text-slate-300">

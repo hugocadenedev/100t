@@ -4,7 +4,7 @@ import React, { startTransition, useActionState, useRef, useState } from "react"
 import { useFormStatus } from "react-dom";
 import { useRouter } from "next/navigation";
 
-import { submitProgramAction } from "@/lib/actions";
+import { removeProgramSubmissionAction, removeSubmissionPdfAction, submitProgramAction } from "@/lib/actions";
 import { EQUIPMENT_OPTIONS, ProgramLevel, programLevelValues } from "@/lib/domain";
 import { programLevelLabels } from "@/lib/utils";
 import { initialActionState } from "@/lib/validations";
@@ -423,6 +423,28 @@ export function ProgramSubmissionList({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
+  function DeleteSubmissionButton({ submission }: { submission: ProgramSubmission }) {
+    const router = useRouter();
+    const [isRemoving, startRemoving] = React.useTransition();
+
+    return (
+      <button
+        type="button"
+        disabled={isRemoving}
+        onClick={() => {
+          if (!window.confirm(`Supprimer le programme « ${submission.title} » ?`)) return;
+          startRemoving(async () => {
+            await removeProgramSubmissionAction(submission.id);
+            router.refresh();
+          });
+        }}
+        className="rounded-full border border-rose-400/25 px-4 py-2 text-xs font-semibold text-rose-200 transition hover:bg-rose-400/10 disabled:opacity-50"
+      >
+        {isRemoving ? "Suppression…" : "Supprimer"}
+      </button>
+    );
+  }
+
   if (!submissions.length) {
     return (
       <div className="rounded-[22px] border border-white/5 bg-white/[0.008] p-8 text-center text-sm text-white/40">
@@ -532,6 +554,7 @@ export function ProgramSubmissionList({
             >
               {isEditing ? "Annuler la modification" : "Modifier"}
             </button>
+            <DeleteSubmissionButton submission={sub} />
           </div>
         </div>
 
@@ -605,12 +628,36 @@ function UploadPdfButton({ isPending }: { isPending: boolean }) {
   );
 }
 
+function RemovePdfButton({ pdfId }: { pdfId: string }) {
+  const router = useRouter();
+  const [isRemoving, startRemoving] = React.useTransition();
+
+  return (
+    <button
+      type="button"
+      disabled={isRemoving}
+      onClick={() => {
+        if (!window.confirm("Supprimer ce PDF ?")) return;
+        startRemoving(async () => {
+          await removeSubmissionPdfAction(pdfId);
+          router.refresh();
+        });
+      }}
+      className="mt-2 rounded-full border border-rose-400/25 px-4 py-1.5 text-xs font-semibold uppercase tracking-[0.14em] text-rose-200 transition hover:bg-rose-400/10 disabled:opacity-50"
+    >
+      {isRemoving ? "Suppression…" : "Supprimer le PDF"}
+    </button>
+  );
+}
+
 function MonthSlotUploader({
   submissionId,
   monthNumber,
+  hasExistingPdf = false,
 }: {
   submissionId: string;
   monthNumber: number;
+  hasExistingPdf?: boolean;
 }) {
   const router = useRouter();
   const [pdfFile, setPdfFile] = useState<File | null>(null);
@@ -655,6 +702,7 @@ function MonthSlotUploader({
         </p>
       ) : null}
       {pdfFile ? <UploadPdfButton isPending={uploading} /> : null}
+      {hasExistingPdf ? <p className="text-xs text-white/40">Déposer un nouveau fichier remplacera celui actuellement enregistré.</p> : null}
     </form>
   );
 }
@@ -698,9 +746,12 @@ function MonthlyPdfManager({ submission }: { submission: ProgramSubmission }) {
                 )}
               </div>
 
-              {!existingPdf ? (
-                <MonthSlotUploader submissionId={submission.id} monthNumber={monthNumber} />
-              ) : null}
+              <MonthSlotUploader
+                submissionId={submission.id}
+                monthNumber={monthNumber}
+                hasExistingPdf={Boolean(existingPdf)}
+              />
+              {existingPdf ? <RemovePdfButton pdfId={existingPdf.id} /> : null}
             </div>
           );
         })}

@@ -27,6 +27,16 @@ export const metadata: Metadata = {
   title: `${APP_NAME} | Marketplace de coaching sportif`,
   description:
     "100T est une marketplace française de coaching sportif par abonnement entre abonnés et coachs professionnels.",
+  icons: {
+    icon: "/logo-iphone.png",
+    apple: "/logo-iphone.png",
+  },
+  manifest: "/manifest.webmanifest",
+  appleWebApp: {
+    capable: true,
+    title: "100T",
+    statusBarStyle: "black-translucent",
+  },
 };
 
 export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {

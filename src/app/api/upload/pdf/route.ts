@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import { revalidatePath } from "next/cache";
@@ -69,12 +69,24 @@ export async function POST(request: NextRequest) {
   await writeFile(absolutePath, buffer);
   const pdfUrl = `${PDF_PUBLIC_PREFIX}/${storedFileName}`;
 
+  const previousPdf = await prisma.submissionPdf.findUnique({
+    where: { submissionId_monthNumber: { submissionId, monthNumber } },
+    select: { pdfUrl: true },
+  });
+
   // Save to DB
   await prisma.submissionPdf.upsert({
     where: { submissionId_monthNumber: { submissionId, monthNumber } },
     update: { pdfUrl, label },
     create: { submissionId, monthNumber, pdfUrl, label: label ?? null },
   });
+
+  if (previousPdf && previousPdf.pdfUrl !== pdfUrl) {
+    const previousPath = path.join(process.cwd(), "public", previousPdf.pdfUrl.replace(/^\//, ""));
+    try {
+      await unlink(previousPath);
+    } catch { /* ignore if file already gone */ }
+  }
 
   // Si le programme est approuvé mais qu'il manque encore des PDFs, le repasser en validation
   if (submission.status === "APPROVED") {
