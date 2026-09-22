@@ -719,6 +719,7 @@ export async function getAdminDashboardData() {
     programSubmissions,
     categories,
     nutritionEbooks,
+    promoCodes,
   ] = await Promise.all([
     prisma.user.count(),
     prisma.user.count({ where: { role: "USER" } }),
@@ -849,6 +850,7 @@ export async function getAdminDashboardData() {
         },
       },
     }),
+    prisma.promoCode.findMany({ orderBy: { createdAt: "desc" } }),
   ]);
 
   return {
@@ -920,6 +922,10 @@ export async function getAdminDashboardData() {
       isActive: ebook.isActive,
       updatedAt: ebook.updatedAt,
       chosenCount: ebook._count.chosenBy,
+    })),
+    promoCodes: promoCodes.map((promoCode: (typeof promoCodes)[number]) => ({
+      ...promoCode,
+      eligiblePlans: JSON.parse(promoCode.eligiblePlans) as string[],
     })),
   };
 }

@@ -58,8 +58,8 @@ export const registerSchema = z
     const requiredCoachFields = [
       { key: "headline", message: "L'accroche coach est requise." },
       { key: "bio", message: "La bio coach est requise." },
-      { key: "discipline", message: "Sélectionne au moins un sport pratiqué." },
-      { key: "specialities", message: "La spécialité est requise." },
+      { key: "discipline", message: "Sélectionne au moins une catégorie de programmes." },
+      { key: "specialities", message: "Sélectionne au moins une catégorie de programmes." },
     ] as const;
 
     for (const field of requiredCoachFields) {
@@ -195,6 +195,14 @@ export const workoutSessionSchema = z.object({
 
 export const adminUserRoleSchema = z.object({
   role: z.enum(roleValues),
+});
+
+export const adminPromoCodeSchema = z.object({
+  promoCodeId: z.string().trim().optional(),
+  code: z.string().trim().min(3, "Le code doit contenir au moins 3 caractères.").max(40),
+  amountOffEuros: z.coerce.number().positive("La remise doit être supérieure à 0.").max(49.9),
+  eligiblePlans: z.array(z.enum(["ESSENTIELLE_ANNUELLE", "ESSENTIELLE"])).min(1, "Sélectionne au moins une offre."),
+  validUntil: z.string().trim().optional(),
 });
 
 export const programSubmissionSchema = z.object({

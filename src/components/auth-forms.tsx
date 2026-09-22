@@ -276,7 +276,6 @@ function CoachApplicationFields({ categories }: { categories: { id: string; name
   const [selectedSports, setSelectedSports] = useState<string[]>([]);
   const [selectedDiplomas, setSelectedDiplomas] = useState<string[]>([]);
   const [customDiploma, setCustomDiploma] = useState("");
-  const [discipline, setDiscipline] = useState("");
 
   const toggleSport = (name: string) =>
     setSelectedSports((prev) =>
@@ -357,7 +356,7 @@ function CoachApplicationFields({ categories }: { categories: { id: string; name
 
       <fieldset ref={(node) => void (stepRefs.current[1] = node)} className={step === 1 ? "space-y-5" : "hidden"}>
         {/* Hidden fields storing multi-select values */}
-        <input type="hidden" name="discipline" value={discipline} />
+        <input type="hidden" name="discipline" value={selectedSports[0] ?? ""} />
         <input
           type="hidden"
           name="specialities"
@@ -386,24 +385,9 @@ function CoachApplicationFields({ categories }: { categories: { id: string; name
           />
         </div>
 
-        {/* Sport pratiqué actuellement — champ texte libre */}
+        {/* Catégories multi-select */}
         <div className="space-y-2">
-          <label className="text-sm text-white/75" htmlFor="discipline">
-            Sport pratiqué actuellement
-          </label>
-          <input
-            id="discipline"
-            name="_discipline_display"
-            className="field"
-            placeholder="CrossFit, Hyrox, Running..."
-            value={discipline}
-            onChange={(e) => setDiscipline(e.target.value)}
-          />
-        </div>
-
-        {/* Spécialité — catégories multi-select */}
-        <div className="space-y-2">
-          <p className="text-sm text-white/75">Spécialité</p>
+          <p className="text-sm text-white/75">Catégories de programmes proposés</p>
           {categories.length === 0 ? (
             <p className="text-xs text-white/30">Aucune catégorie configurée pour l'instant.</p>
           ) : (

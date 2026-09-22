@@ -11,8 +11,10 @@ import {
   adminDeleteCoachAction,
   adminDeleteCategoryAction,
   adminDeleteProgramAction,
+  adminDeletePromoCodeAction,
   adminDeleteSubscriptionAction,
   adminSaveNutritionEbookAction,
+  adminSavePromoCodeAction,
   adminDeleteUserAction,
   adminReviewCoachApplicationAction,
   adminReviewProgramSubmissionFormAction,
@@ -134,6 +136,14 @@ type AdminData = {
     updatedAt: Date;
     chosenCount: number;
   }>;
+  promoCodes: Array<{
+    id: string;
+    code: string;
+    amountOff: number;
+    eligiblePlans: string[];
+    validUntil: Date | null;
+    isActive: boolean;
+  }>;
 };
 
 /* ─────────────────────────── icons ─────────────────────────── */
@@ -157,11 +167,12 @@ const ICONS = {
   import:        "M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12",
   categories:    "M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 0 1 0 2.828l-7 7a2 2 0 0 1-2.828 0l-7-7A2 2 0 0 1 3 12V7a4 4 0 0 1 4-4z",
   ebooks:        "M5 4.5A2.5 2.5 0 0 1 7.5 2H20v18H7.5A2.5 2.5 0 0 0 5 22.5m0-18v18m0-18H18",
+  promos:        "M20 12 12 20 4 12l8-8 8 8zM9 9h.01M15 15h.01M8 16l8-8",
 };
 
 /* ─────────────────────────── nav items ─────────────────────────── */
 
-type TabId = "dashboard" | "applications" | "users" | "coaches" | "categories" | "submissions" | "programs" | "subscriptions" | "ebooks" | "import";
+type TabId = "dashboard" | "applications" | "users" | "coaches" | "categories" | "submissions" | "programs" | "subscriptions" | "ebooks" | "promos" | "import";
 
 interface NavItem {
   id: TabId;
@@ -179,6 +190,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: "programs",      label: "Programmes",      icon: "programs" },
   { id: "categories",    label: "Catégories",      icon: "categories" },
   { id: "subscriptions", label: "Abonnements",     icon: "subscriptions" },
+  { id: "promos",        label: "Codes promo",      icon: "promos" },
   { id: "ebooks",        label: "Ebooks nutrition",icon: "ebooks" },
   { id: "import",        label: "Import PDF",      icon: "import" },
 ];
@@ -947,6 +959,47 @@ function NutritionEbooksPanel({ data }: { data: AdminData }) {
   );
 }
 
+function PromoCodesPanel({ data }: { data: AdminData }) {
+  return (
+    <div>
+      <SectionTitle eyebrow="Tarification" title="Codes promo" subtitle="Gère la remise, les offres concernées et sa date de fin." />
+      <form action={adminSavePromoCodeAction} className="mb-6 grid gap-4 rounded-[18px] border border-white/6 bg-white/[0.02] p-5 md:grid-cols-2">
+        <label className="text-xs font-semibold uppercase tracking-wider text-slate-400">Code<input name="code" required minLength={3} maxLength={40} className="field mt-2 uppercase" placeholder="LANCEMENT100T" /></label>
+        <label className="text-xs font-semibold uppercase tracking-wider text-slate-400">Remise en euros<input name="amountOffEuros" required type="number" min="0.01" max="49.90" step="0.01" defaultValue="10.00" className="field mt-2" /></label>
+        <label className="text-xs font-semibold uppercase tracking-wider text-slate-400">Valide jusqu’au<input name="validUntil" type="date" className="field mt-2" /></label>
+        <fieldset className="space-y-2 text-xs font-semibold uppercase tracking-wider text-slate-400">
+          <legend>Offres éligibles</legend>
+          <label className="flex items-center gap-2 normal-case tracking-normal text-slate-200"><input name="eligiblePlans" type="checkbox" value="ESSENTIELLE_ANNUELLE" /> ONE à 19,90 €</label>
+          <label className="flex items-center gap-2 normal-case tracking-normal text-slate-200"><input name="eligiblePlans" type="checkbox" value="ESSENTIELLE" defaultChecked /> PLUS à 29,90 €</label>
+        </fieldset>
+        <button type="submit" className="rounded-full bg-[var(--accent)] px-5 py-2.5 text-xs font-black uppercase tracking-wider text-black md:col-span-2 md:justify-self-start">Créer le code</button>
+      </form>
+      <div className="space-y-4">
+        {data.promoCodes.map((promoCode) => (
+          <div key={promoCode.id} className="rounded-[18px] border border-white/6 bg-white/[0.01] p-5">
+            <form action={adminSavePromoCodeAction} className="grid gap-3 md:grid-cols-[1fr_130px_180px_1.2fr_auto] md:items-end">
+              <input type="hidden" name="promoCodeId" value={promoCode.id} />
+              <label className="text-xs text-slate-400">Code<input name="code" required defaultValue={promoCode.code} className="field mt-1 uppercase" /></label>
+              <label className="text-xs text-slate-400">Remise (€)<input name="amountOffEuros" required type="number" min="0.01" max="49.90" step="0.01" defaultValue={(promoCode.amountOff / 100).toFixed(2)} className="field mt-1" /></label>
+              <label className="text-xs text-slate-400">Fin de validité<input name="validUntil" type="date" defaultValue={promoCode.validUntil ? new Date(promoCode.validUntil).toISOString().slice(0, 10) : ""} className="field mt-1" /></label>
+              <fieldset className="flex flex-wrap gap-3 pb-2 text-xs text-slate-200">
+                <label><input name="eligiblePlans" type="checkbox" value="ESSENTIELLE_ANNUELLE" defaultChecked={promoCode.eligiblePlans.includes("ESSENTIELLE_ANNUELLE")} className="mr-1.5" />ONE</label>
+                <label><input name="eligiblePlans" type="checkbox" value="ESSENTIELLE" defaultChecked={promoCode.eligiblePlans.includes("ESSENTIELLE")} className="mr-1.5" />PLUS</label>
+              </fieldset>
+              <button type="submit" className="rounded-full border border-[var(--accent)]/40 px-4 py-2 text-xs font-black uppercase text-[var(--accent)]">Modifier</button>
+            </form>
+            <form action={adminDeletePromoCodeAction} className="mt-3 flex justify-end">
+              <input type="hidden" name="promoCodeId" value={promoCode.id} />
+              <button type="submit" className="text-xs font-semibold text-rose-300 hover:text-rose-200">Supprimer</button>
+            </form>
+          </div>
+        ))}
+        {data.promoCodes.length === 0 && <p className="text-sm text-slate-400">Aucun code promo configuré.</p>}
+      </div>
+    </div>
+  );
+}
+
 /* ─────────────────────────── main component ─────────────────────────── */
 
 export function AdminBackoffice({ data }: { data: AdminData }) {
@@ -1046,6 +1099,7 @@ export function AdminBackoffice({ data }: { data: AdminData }) {
           {activeTab === "submissions"   && <SubmissionsPanel data={data} />}
           {activeTab === "programs"      && <ProgramsPanel data={data} />}
           {activeTab === "subscriptions" && <SubscriptionsPanel data={data} />}
+          {activeTab === "promos"        && <PromoCodesPanel data={data} />}
           {activeTab === "ebooks"        && <NutritionEbooksPanel data={data} />}
           {activeTab === "import"        && <ImportPanel data={data} />}
         </main>

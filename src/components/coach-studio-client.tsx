@@ -30,12 +30,17 @@ function ImageDropzone({
   label: string;
   aspect: "square" | "cover";
 }) {
+  const isSquare = aspect === "square";
   const [preview, setPreview] = React.useState<string | null>(initialUrl ?? null);
   const [uploading, setUploading] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [url, setUrl] = React.useState(initialUrl ?? "");
   const inputRef = React.useRef<HTMLInputElement>(null);
   const dragRef = React.useRef<HTMLDivElement>(null);
+  const [crop, setCrop] = React.useState<{ file: File; src: string; width: number; height: number } | null>(null);
+  const [cropZoom, setCropZoom] = React.useState(1);
+  const [cropX, setCropX] = React.useState(50);
+  const [cropY, setCropY] = React.useState(50);
 
   const uploadFile = React.useCallback(async (file: File) => {
     setError(null);
@@ -57,10 +62,55 @@ function ImageDropzone({
 
   const handleFiles = React.useCallback((files: FileList | null) => {
     if (!files?.length) return;
-    uploadFile(files[0]);
-  }, [uploadFile]);
+    const file = files[0];
+    if (!isSquare) {
+      uploadFile(file);
+      return;
+    }
 
-  const isSquare = aspect === "square";
+    const src = URL.createObjectURL(file);
+    const image = new Image();
+    image.onload = () => {
+      setCrop({ file, src, width: image.naturalWidth, height: image.naturalHeight });
+      setCropZoom(1);
+      setCropX(50);
+      setCropY(50);
+    };
+    image.onerror = () => {
+      URL.revokeObjectURL(src);
+      setError("Cette image ne peut pas être lue.");
+    };
+    image.src = src;
+  }, [isSquare, uploadFile]);
+
+  const closeCrop = React.useCallback(() => {
+    if (crop) URL.revokeObjectURL(crop.src);
+    setCrop(null);
+  }, [crop]);
+
+  const confirmCrop = React.useCallback(async () => {
+    if (!crop) return;
+    const image = new Image();
+    image.src = crop.src;
+    await image.decode();
+
+    const cropSize = Math.min(crop.width, crop.height) / cropZoom;
+    const sourceX = (cropX / 100) * (crop.width - cropSize);
+    const sourceY = (cropY / 100) * (crop.height - cropSize);
+    const canvas = document.createElement("canvas");
+    canvas.width = 1024;
+    canvas.height = 1024;
+    canvas.getContext("2d")?.drawImage(image, sourceX, sourceY, cropSize, cropSize, 0, 0, 1024, 1024);
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.9));
+    if (!blob) {
+      setError("Le recadrage a échoué.");
+      return;
+    }
+
+    const croppedFile = new File([blob], `${crop.file.name.replace(/\.[^.]+$/, "")}-recadree.jpg`, { type: "image/jpeg" });
+    closeCrop();
+    await uploadFile(croppedFile);
+  }, [closeCrop, crop, cropX, cropY, cropZoom, uploadFile]);
 
   return (
     <div className="space-y-1.5">
@@ -105,6 +155,34 @@ function ImageDropzone({
         <input ref={inputRef} type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" onChange={(e) => handleFiles(e.target.files)} />
       </div>
       {error && <p className="text-xs text-rose-400">{error}</p>}
+      {crop && (() => {
+        const cropSize = Math.min(crop.width, crop.height) / cropZoom;
+        const widthPercent = (crop.width / cropSize) * 100;
+        const heightPercent = (crop.height / cropSize) * 100;
+        const leftPercent = -(cropX / 100) * (widthPercent - 100);
+        const topPercent = -(cropY / 100) * (heightPercent - 100);
+
+        return (
+          <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/90 p-4" role="dialog" aria-modal="true" aria-label="Recadrer la photo">
+            <div className="w-full max-w-md rounded-[20px] border border-white/10 bg-[#111] p-5 shadow-2xl">
+              <h3 className="text-lg font-black uppercase text-white">Recadrer la photo</h3>
+              <div className="relative mx-auto mt-4 aspect-square w-full max-w-[320px] overflow-hidden rounded-[16px] bg-black">
+                <img src={crop.src} alt="Photo à recadrer" className="absolute max-w-none" style={{ width: `${widthPercent}%`, height: `${heightPercent}%`, left: `${leftPercent}%`, top: `${topPercent}%` }} />
+                <div className="pointer-events-none absolute inset-0 rounded-[16px] ring-2 ring-inset ring-[var(--accent)]" />
+              </div>
+              <div className="mt-5 space-y-3">
+                <label className="block text-xs text-white/65">Zoom<input type="range" min="1" max="3" step="0.05" value={cropZoom} onChange={(event) => setCropZoom(Number(event.target.value))} className="mt-1 w-full accent-[var(--accent)]" /></label>
+                <label className="block text-xs text-white/65">Position horizontale<input type="range" min="0" max="100" value={cropX} onChange={(event) => setCropX(Number(event.target.value))} className="mt-1 w-full accent-[var(--accent)]" /></label>
+                <label className="block text-xs text-white/65">Position verticale<input type="range" min="0" max="100" value={cropY} onChange={(event) => setCropY(Number(event.target.value))} className="mt-1 w-full accent-[var(--accent)]" /></label>
+              </div>
+              <div className="mt-5 flex justify-end gap-2">
+                <button type="button" onClick={closeCrop} className="rounded-full border border-white/15 px-4 py-2 text-xs font-bold text-white/70">Annuler</button>
+                <button type="button" onClick={confirmCrop} className="rounded-full bg-[var(--accent)] px-4 py-2 text-xs font-black uppercase text-black">Utiliser cette photo</button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }

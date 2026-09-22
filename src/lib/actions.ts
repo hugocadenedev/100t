@@ -21,6 +21,7 @@ import { CoachApplicationStatus, Difficulty, PLAN_MONTHLY_LIMIT, PLATFORM_MONTHL
 import {
   adminCoachApplicationReviewSchema,
   adminPdfProgramSchema,
+  adminPromoCodeSchema,
   adminProgramSubmissionReviewSchema,
   adminUserRoleSchema,
   coachProfileSchema,
@@ -71,6 +72,91 @@ function messageFromError(error: unknown) {
 function normalizeOptionalString(value?: string | null) {
   const normalized = value?.trim();
   return normalized ? normalized : null;
+}
+
+function parsePromoValidUntil(value?: string) {
+  if (!value) return null;
+  const date = new Date(`${value}T23:59:59.999Z`);
+  if (Number.isNaN(date.getTime())) {
+    throw new Error("Date de validité invalide.");
+  }
+  return date;
+}
+
+export async function adminSavePromoCodeAction(formData: FormData): Promise<void> {
+  await requireAdminUser();
+
+  const parsed = adminPromoCodeSchema.safeParse({
+    promoCodeId: formData.get("promoCodeId") || undefined,
+    code: formData.get("code"),
+    amountOffEuros: formData.get("amountOffEuros"),
+    eligiblePlans: formData.getAll("eligiblePlans"),
+    validUntil: formData.get("validUntil") || undefined,
+  });
+
+  if (!parsed.success) {
+    throw new Error(parsed.error.issues[0]?.message ?? "Code promo invalide.");
+  }
+
+  const code = parsed.data.code.toUpperCase();
+  const amountOff = Math.round(parsed.data.amountOffEuros * 100);
+  const validUntil = parsePromoValidUntil(parsed.data.validUntil);
+  const existing = parsed.data.promoCodeId
+    ? await prisma.promoCode.findUnique({ where: { id: parsed.data.promoCodeId } })
+    : null;
+
+  const duplicate = await prisma.promoCode.findFirst({
+    where: { code, ...(existing ? { id: { not: existing.id } } : {}) },
+    select: { id: true },
+  });
+  if (duplicate) throw new Error("Ce code promo existe déjà.");
+
+  const coupon = await stripe.coupons.create({
+    amount_off: amountOff,
+    currency: "eur",
+    duration: "forever",
+    name: `100T - ${code}`,
+    metadata: { promoCode: code },
+  });
+
+  try {
+    await prisma.promoCode.upsert({
+      where: { id: existing?.id ?? "new-promo-code" },
+      update: {
+        code,
+        amountOff,
+        eligiblePlans: JSON.stringify(parsed.data.eligiblePlans),
+        validUntil,
+        stripeCouponId: coupon.id,
+        isActive: true,
+      },
+      create: {
+        code,
+        amountOff,
+        eligiblePlans: JSON.stringify(parsed.data.eligiblePlans),
+        validUntil,
+        stripeCouponId: coupon.id,
+      },
+    });
+  } catch (error) {
+    await stripe.coupons.del(coupon.id).catch(() => undefined);
+    throw error;
+  }
+
+  if (existing?.stripeCouponId) {
+    await stripe.coupons.del(existing.stripeCouponId).catch(() => undefined);
+  }
+  revalidatePath("/admin");
+}
+
+export async function adminDeletePromoCodeAction(formData: FormData): Promise<void> {
+  await requireAdminUser();
+  const promoCodeId = formData.get("promoCodeId");
+  if (!promoCodeId || typeof promoCodeId !== "string") throw new Error("Code promo introuvable.");
+
+  const promoCode = await prisma.promoCode.delete({ where: { id: promoCodeId } });
+  await stripe.coupons.del(promoCode.stripeCouponId).catch(() => undefined);
+  revalidatePath("/admin");
 }
 
 async function cancelStripeSubscriptions(subscriptions: Array<{ stripeSubscriptionId: string | null }>) {
