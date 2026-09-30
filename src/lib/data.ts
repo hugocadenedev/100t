@@ -733,7 +733,6 @@ export async function getAdminDashboardData() {
     prisma.workoutSession.count(),
     prisma.user.findMany({
       orderBy: { createdAt: "desc" },
-      take: 12,
       include: {
         coachProfile: {
           select: {

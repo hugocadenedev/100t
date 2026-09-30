@@ -247,7 +247,7 @@ export default async function Home() {
       </section>
 
       <footer className="border-t border-white/10 bg-black px-4 pb-10 pt-16 md:px-10">
-        <div className="mb-16 grid grid-cols-1 gap-10 md:grid-cols-4">
+        <div className="mb-16 grid grid-cols-1 gap-10 md:grid-cols-5">
           <div className="col-span-1 md:col-span-2">
             <div className="mb-5">
               <FooterMark />
@@ -303,6 +303,21 @@ export default async function Home() {
                 <Link className="transition-colors hover:text-[var(--accent)]" href="/connexion">
                   Connexion
                 </Link>
+              </li>
+            </ul>
+          </div>
+          <div>
+            <h4 className="mb-6 text-sm font-semibold uppercase tracking-widest text-white">Contact</h4>
+            <ul className="space-y-4 text-xs font-semibold uppercase text-slate-400">
+              <li>
+                <a className="transition-colors hover:text-[var(--accent)]" href="mailto:100t.coaching@gmail.com">
+                  100t.coaching@gmail.com
+                </a>
+              </li>
+              <li>
+                <a className="transition-colors hover:text-[var(--accent)]" href="tel:+33763416862">
+                  07 63 41 68 62
+                </a>
               </li>
             </ul>
           </div>
