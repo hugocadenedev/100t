@@ -1,7 +1,7 @@
 "use server";
 
 import { randomUUID } from "node:crypto";
-import { appendFile, mkdir, unlink, writeFile } from "node:fs/promises";
+import { appendFile, copyFile, mkdir, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import { revalidatePath } from "next/cache";
@@ -2094,6 +2094,18 @@ async function persistCoverImage(file: File): Promise<string> {
   return `${COVER_IMAGE_PUBLIC_PREFIX}/${storedFileName}`;
 }
 
+// Copie le fichier physique sous un nouveau nom : évite que deux enregistrements (ex. un dépôt cloné
+// et l'original) partagent le même fichier sur disque, ce qui casserait l'un des deux à la suppression de l'autre.
+async function duplicatePublicFile(publicUrl: string, directory: string, publicPrefix: string): Promise<string> {
+  const sourcePath = getPublicAssetAbsolutePath(publicUrl);
+  const ext = path.extname(sourcePath) || ".pdf";
+  const storedFileName = `${Date.now()}-${randomUUID()}${ext}`;
+  const destinationPath = path.join(directory, storedFileName);
+  await mkdir(directory, { recursive: true });
+  await copyFile(sourcePath, destinationPath);
+  return `${publicPrefix}/${storedFileName}`;
+}
+
 export async function submitProgramAction(_: ActionState, formData: FormData): Promise<ActionState> {
   try {
     const user = await requireApprovedCoachUser();
@@ -2193,9 +2205,17 @@ export async function submitProgramAction(_: ActionState, formData: FormData): P
           });
         }
       } else {
+        // Duplique les fichiers physiques : sinon ce nouveau dépôt partage le même PDF/couverture
+        // que l'ancien, et la suppression de l'ancien dépôt casse les fichiers de la copie.
+        const clonedCoverImageUrl =
+          finalCoverImageUrl && finalCoverImageUrl === existing.coverImageUrl
+            ? await duplicatePublicFile(finalCoverImageUrl, COVER_IMAGE_DIRECTORY, COVER_IMAGE_PUBLIC_PREFIX)
+            : finalCoverImageUrl ?? null;
+
         const clonedSubmission = await prisma.programSubmission.create({
           data: {
             ...data,
+            coverImageUrl: clonedCoverImageUrl,
             coachId: coachProfile.id,
             status: "PENDING",
             adminNotes: null,
@@ -2204,11 +2224,15 @@ export async function submitProgramAction(_: ActionState, formData: FormData): P
           },
         });
 
-        const pdfsToClone = existing.pdfs.map((pdf) => ({
-          monthNumber: pdf.monthNumber,
-          label: pdf.label,
-          pdfUrl: pdf.monthNumber === 1 && firstPdfUrl ? firstPdfUrl : pdf.pdfUrl,
-        }));
+        const pdfsToClone = await Promise.all(
+          existing.pdfs.map(async (pdf) => {
+            if (pdf.monthNumber === 1 && firstPdfUrl) {
+              return { monthNumber: pdf.monthNumber, label: pdf.label, pdfUrl: firstPdfUrl };
+            }
+            const duplicatedPdfUrl = await duplicatePublicFile(pdf.pdfUrl, PDF_DIRECTORY, PDF_PUBLIC_PREFIX);
+            return { monthNumber: pdf.monthNumber, label: pdf.label, pdfUrl: duplicatedPdfUrl };
+          }),
+        );
 
         if (!pdfsToClone.some((pdf) => pdf.monthNumber === 1)) {
           if (!firstPdfUrl) {
