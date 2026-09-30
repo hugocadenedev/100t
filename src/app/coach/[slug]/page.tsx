@@ -6,7 +6,6 @@ import SelectProgramButton from "@/components/select-program-button";
 import { SubscribeModal, SwitchCoachModal } from "@/components/subscribe-modal";
 import { getCoachPageData } from "@/lib/data";
 import type { DifficultyValue } from "@/lib/domain";
-import { PLATFORM_MONTHLY_PRICE } from "@/lib/domain";
 import { difficultyLabels, formatDuration, formatPrice, programLevelLabels } from "@/lib/utils";
 import type { ProgramLevelValue } from "@/lib/domain";
 
@@ -474,16 +473,16 @@ export default async function CoachPage({ params }: { params: Promise<{ slug: st
                 Débloque {coach.programs.length} programme{coach.programs.length > 1 ? "s" : ""}
               </div>
               <div className="text-xs text-black/45">
-                {formatPrice(PLATFORM_MONTHLY_PRICE)} / mois · annulable à tout moment
+                {formatPrice(coach.monthlyPrice)} / mois · annulable à tout moment
               </div>
             </div>
             {hasActiveSubElsewhere ? (
-              <SwitchCoachModal coachId={coach.id} coachName={coach.displayName} monthlyPrice={PLATFORM_MONTHLY_PRICE} />
+              <SwitchCoachModal coachId={coach.id} coachName={coach.displayName} monthlyPrice={coach.monthlyPrice} />
             ) : (
               <SubscribeModal
                 coachId={coach.id}
                 coachName={coach.displayName}
-                monthlyPrice={PLATFORM_MONTHLY_PRICE}
+                monthlyPrice={coach.monthlyPrice}
                 triggerClassName="app-button-accent inline-flex items-center justify-center px-5 py-3 text-xs font-black uppercase tracking-[0.14em]"
                 isAuthenticated={!!user}
                 redirectAfter={`/coach/${coach.slug}`}

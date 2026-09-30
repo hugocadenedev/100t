@@ -77,6 +77,13 @@ export default async function EbooksNutritionPage() {
 
             return (
               <article key={ebook.fileName} className="light-panel flex flex-col gap-4 p-5">
+                {ebook.coverImageUrl ? (
+                  <img
+                    src={ebook.coverImageUrl}
+                    alt={ebook.title}
+                    className="aspect-[16/9] w-full rounded-[14px] object-cover"
+                  />
+                ) : null}
                 <div className="flex items-center justify-between gap-3">
                   <span className="rounded-full bg-[#101010] px-3 py-1 text-[10px] font-black uppercase tracking-[0.16em] text-white">
                     {ebook.eyebrow ?? `Ebook ${index + 1}`}

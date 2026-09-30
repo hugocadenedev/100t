@@ -99,6 +99,12 @@ Config : `/etc/nginx/sites-enabled/100t`
 server {
     listen 80;
     server_name 72.61.97.251;
+
+    # Nécessaire : les PDF de programmes/ebooks peuvent atteindre 190 Mo.
+    # Sans ceci, Nginx rejette l'upload (413) et le fichier n'est jamais
+    # écrit sur le disque -> lien pdfUrl cassé -> 404 au téléchargement.
+    client_max_body_size 200M;
+
     location / {
         proxy_pass http://localhost:3000;
         proxy_http_version 1.1;
@@ -106,6 +112,8 @@ server {
         proxy_set_header Connection 'upgrade';
         proxy_set_header Host $host;
         proxy_cache_bypass $http_upgrade;
+        proxy_read_timeout 300s;
+        proxy_send_timeout 300s;
     }
 }
 ```
@@ -116,6 +124,8 @@ systemctl status nginx
 systemctl restart nginx
 nginx -t   # tester la config avant reload
 ```
+
+> ⚠️ **Correctif appliqué le 2026-09-30** : `client_max_body_size` manquait dans la config Nginx du serveur (défaut 1 Mo), ce qui bloquait silencieusement l'upload des PDF volumineux (programmes, ebooks) et laissait des `pdfUrl` pointant vers des fichiers jamais écrits sur le disque → 404 au téléchargement. Après avoir mis à jour `/etc/nginx/sites-enabled/100t` avec le bloc ci-dessus, relancer `nginx -t && systemctl restart nginx`, puis redemander aux coachs de re-uploader les PDF concernés si le problème persiste sur des fichiers déjà cassés.
 
 ---
 
