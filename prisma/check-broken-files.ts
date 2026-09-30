@@ -57,12 +57,19 @@ async function main() {
   }
 
   const coaches = await prisma.coachProfile.findMany({
-    select: { id: true, displayName: true, photoUrl: true, coverImageUrl: true, diplomaFileUrl: true },
+    select: {
+      id: true,
+      photoUrl: true,
+      coverImageUrl: true,
+      diplomaFileUrl: true,
+      user: { select: { firstName: true, lastName: true } },
+    },
   });
   for (const c of coaches) {
-    if (!fileExists(c.photoUrl)) broken.push({ source: "CoachProfile.photoUrl", id: c.id, label: c.displayName, url: c.photoUrl! });
-    if (!fileExists(c.coverImageUrl)) broken.push({ source: "CoachProfile.coverImageUrl", id: c.id, label: c.displayName, url: c.coverImageUrl! });
-    if (!fileExists(c.diplomaFileUrl)) broken.push({ source: "CoachProfile.diplomaFileUrl", id: c.id, label: c.displayName, url: c.diplomaFileUrl! });
+    const label = [c.user.firstName, c.user.lastName].filter(Boolean).join(" ") || c.id;
+    if (!fileExists(c.photoUrl)) broken.push({ source: "CoachProfile.photoUrl", id: c.id, label, url: c.photoUrl! });
+    if (!fileExists(c.coverImageUrl)) broken.push({ source: "CoachProfile.coverImageUrl", id: c.id, label, url: c.coverImageUrl! });
+    if (!fileExists(c.diplomaFileUrl)) broken.push({ source: "CoachProfile.diplomaFileUrl", id: c.id, label, url: c.diplomaFileUrl! });
   }
 
   if (!broken.length) {
