@@ -7,6 +7,7 @@ import path from "node:path";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { Resend } from "resend";
+import sharp from "sharp";
 
 import {
   createPasswordResetToken,
@@ -83,80 +84,92 @@ function parsePromoValidUntil(value?: string) {
   return date;
 }
 
-export async function adminSavePromoCodeAction(formData: FormData): Promise<void> {
-  await requireAdminUser();
-
-  const parsed = adminPromoCodeSchema.safeParse({
-    promoCodeId: formData.get("promoCodeId") || undefined,
-    code: formData.get("code"),
-    amountOffEuros: formData.get("amountOffEuros"),
-    eligiblePlans: formData.getAll("eligiblePlans"),
-    validUntil: formData.get("validUntil") || undefined,
-  });
-
-  if (!parsed.success) {
-    throw new Error(parsed.error.issues[0]?.message ?? "Code promo invalide.");
-  }
-
-  const code = parsed.data.code.toUpperCase();
-  const amountOff = Math.round(parsed.data.amountOffEuros * 100);
-  const validUntil = parsePromoValidUntil(parsed.data.validUntil);
-  const existing = parsed.data.promoCodeId
-    ? await prisma.promoCode.findUnique({ where: { id: parsed.data.promoCodeId } })
-    : null;
-
-  const duplicate = await prisma.promoCode.findFirst({
-    where: { code, ...(existing ? { id: { not: existing.id } } : {}) },
-    select: { id: true },
-  });
-  if (duplicate) throw new Error("Ce code promo existe déjà.");
-
-  const coupon = await stripe.coupons.create({
-    amount_off: amountOff,
-    currency: "eur",
-    duration: "forever",
-    name: `100T - ${code}`,
-    metadata: { promoCode: code },
-  });
-
+export async function adminSavePromoCodeAction(_: ActionState, formData: FormData): Promise<ActionState> {
   try {
-    await prisma.promoCode.upsert({
-      where: { id: existing?.id ?? "new-promo-code" },
-      update: {
-        code,
-        amountOff,
-        eligiblePlans: JSON.stringify(parsed.data.eligiblePlans),
-        validUntil,
-        stripeCouponId: coupon.id,
-        isActive: true,
-      },
-      create: {
-        code,
-        amountOff,
-        eligiblePlans: JSON.stringify(parsed.data.eligiblePlans),
-        validUntil,
-        stripeCouponId: coupon.id,
-      },
-    });
-  } catch (error) {
-    await stripe.coupons.del(coupon.id).catch(() => undefined);
-    throw error;
-  }
+    await requireAdminUser();
 
-  if (existing?.stripeCouponId) {
-    await stripe.coupons.del(existing.stripeCouponId).catch(() => undefined);
+    const parsed = adminPromoCodeSchema.safeParse({
+      promoCodeId: formData.get("promoCodeId") || undefined,
+      code: formData.get("code"),
+      amountOffEuros: formData.get("amountOffEuros"),
+      eligiblePlans: formData.getAll("eligiblePlans"),
+      validUntil: formData.get("validUntil") || undefined,
+    });
+
+    if (!parsed.success) {
+      return { status: "error", message: parsed.error.issues[0]?.message ?? "Code promo invalide." };
+    }
+
+    const code = parsed.data.code.toUpperCase();
+    const amountOff = Math.round(parsed.data.amountOffEuros * 100);
+    const validUntil = parsePromoValidUntil(parsed.data.validUntil);
+    const existing = parsed.data.promoCodeId
+      ? await prisma.promoCode.findUnique({ where: { id: parsed.data.promoCodeId } })
+      : null;
+
+    const duplicate = await prisma.promoCode.findFirst({
+      where: { code, ...(existing ? { id: { not: existing.id } } : {}) },
+      select: { id: true },
+    });
+    if (duplicate) return { status: "error", message: "Ce code promo existe déjà." };
+
+    const coupon = await stripe.coupons.create({
+      amount_off: amountOff,
+      currency: "eur",
+      duration: "forever",
+      name: `100T - ${code}`,
+      metadata: { promoCode: code },
+    });
+
+    try {
+      await prisma.promoCode.upsert({
+        where: { id: existing?.id ?? "new-promo-code" },
+        update: {
+          code,
+          amountOff,
+          eligiblePlans: JSON.stringify(parsed.data.eligiblePlans),
+          validUntil,
+          stripeCouponId: coupon.id,
+          isActive: true,
+        },
+        create: {
+          code,
+          amountOff,
+          eligiblePlans: JSON.stringify(parsed.data.eligiblePlans),
+          validUntil,
+          stripeCouponId: coupon.id,
+        },
+      });
+    } catch (error) {
+      await stripe.coupons.del(coupon.id).catch(() => undefined);
+      throw error;
+    }
+
+    if (existing?.stripeCouponId) {
+      await stripe.coupons.del(existing.stripeCouponId).catch(() => undefined);
+    }
+    revalidatePath("/admin");
+    return { status: "success", message: "Code promo enregistré." };
+  } catch (error) {
+    return { status: "error", message: messageFromError(error) };
   }
-  revalidatePath("/admin");
 }
 
-export async function adminDeletePromoCodeAction(formData: FormData): Promise<void> {
-  await requireAdminUser();
-  const promoCodeId = formData.get("promoCodeId");
-  if (!promoCodeId || typeof promoCodeId !== "string") throw new Error("Code promo introuvable.");
+export async function adminDeletePromoCodeAction(_: ActionState, formData: FormData): Promise<ActionState> {
+  try {
+    await requireAdminUser();
+    const promoCodeId = formData.get("promoCodeId");
+    if (!promoCodeId || typeof promoCodeId !== "string") {
+      return { status: "error", message: "Code promo introuvable." };
+    }
 
-  const promoCode = await prisma.promoCode.delete({ where: { id: promoCodeId } });
-  await stripe.coupons.del(promoCode.stripeCouponId).catch(() => undefined);
-  revalidatePath("/admin");
+    const promoCode = await prisma.promoCode.delete({ where: { id: promoCodeId } });
+    await stripe.coupons.del(promoCode.stripeCouponId).catch(() => undefined);
+    revalidatePath("/admin");
+    return { status: "success", message: "Code promo supprimé." };
+  } catch (error) {
+    return { status: "error", message: messageFromError(error) };
+  }
 }
 
 async function cancelStripeSubscriptions(subscriptions: Array<{ stripeSubscriptionId: string | null }>) {
@@ -184,8 +197,11 @@ function revalidateDeletedUserPaths(coachSlug?: string | null) {
 const PROGRAM_PDF_DIRECTORY = path.join(process.cwd(), "public", "uploads", "programs");
 const PROGRAM_PDF_PUBLIC_PREFIX = "/uploads/programs";
 const MAX_PROGRAM_PDF_BYTES = 10 * 1024 * 1024;
-const NUTRITION_EBOOK_DIRECTORY = path.join(process.cwd(), "public", "uploads", "pdfs");
-const NUTRITION_EBOOK_PUBLIC_PREFIX = "/uploads/pdfs";
+// Dossier dédié, distinct de celui des PDF de programmes coach ("uploads/pdfs") : les deux dossiers
+// partageaient le même chemin auparavant, ce qui faisait que le scan automatique des ebooks nutrition
+// (ensureNutritionEbooksSeeded) transformait chaque PDF de programme coach en faux ebook nutrition.
+const NUTRITION_EBOOK_DIRECTORY = path.join(process.cwd(), "public", "uploads", "nutrition-ebooks");
+const NUTRITION_EBOOK_PUBLIC_PREFIX = "/uploads/nutrition-ebooks";
 const MAX_NUTRITION_EBOOK_BYTES = 25 * 1024 * 1024;
 const CONTACT_MESSAGES_DIRECTORY = path.join(process.cwd(), "storage");
 const CONTACT_MESSAGES_FILE = path.join(CONTACT_MESSAGES_DIRECTORY, "contact-messages.jsonl");
@@ -801,6 +817,22 @@ export async function subscribeToCoachAction(coachId: string): Promise<ActionSta
   });
 
   if (existingSub && existingSub.currentPeriodEnd > new Date() && !existingSub.cancelAtPeriodEnd) {
+    if (!existingSub.coachId) {
+      // Platform plan already paid for, coach not picked yet — assign now, no extra charge.
+      await prisma.subscription.update({
+        where: { subscriberId: user.id },
+        data: { coachId, pendingCoachId: null },
+      });
+
+      revalidatePath(`/coach/${coach.slug}`);
+      revalidatePath("/tableau-de-bord");
+
+      return {
+        status: "success",
+        message: "Coach sélectionné ! Les programmes sont débloqués immédiatement.",
+      };
+    }
+
     return {
       status: "error",
       message: "Tu es déjà abonné à un coach. Résilie d'abord ton abonnement ou utilise \"Changer de coach\".",
@@ -1732,66 +1764,82 @@ export async function adminDeleteCoachAction(coachId: string, formData: FormData
   revalidatePath(`/coach/${coach.slug}`);
 }
 
-export async function adminReviewCoachApplicationAction(coachId: string, formData: FormData): Promise<void> {
-  await requireAdminUser();
+export async function adminReviewCoachApplicationAction(coachId: string, formData: FormData): Promise<ActionState> {
+  try {
+    await requireAdminUser();
 
-  const parsed = adminCoachApplicationReviewSchema.safeParse({
-    status: formData.get("status"),
-    reviewNotes: formData.get("reviewNotes"),
-  });
+    const parsed = adminCoachApplicationReviewSchema.safeParse({
+      status: formData.get("status"),
+      reviewNotes: formData.get("reviewNotes"),
+    });
 
-  if (!parsed.success) {
-    throw new Error(parsed.error.issues[0]?.message || "Décision invalide.");
+    if (!parsed.success) {
+      return { status: "error", message: parsed.error.issues[0]?.message || "Décision invalide." };
+    }
+
+    const coach = await prisma.coachProfile.findUnique({
+      where: { id: coachId },
+      select: { id: true, slug: true, userId: true },
+    });
+
+    if (!coach) {
+      return { status: "error", message: "Candidature introuvable." };
+    }
+
+    await prisma.coachProfile.update({
+      where: { id: coachId },
+      data: {
+        approvalStatus: parsed.data.status,
+        reviewedAt: new Date(),
+        reviewNotes: normalizeOptionalString(parsed.data.reviewNotes),
+      },
+    });
+
+    revalidatePath("/admin");
+    revalidatePath("/coach-studio");
+    revalidatePath(`/coach/${coach.slug}`);
+    revalidatePath("/coachs");
+    return {
+      status: "success",
+      message: parsed.data.status === "APPROVED" ? "Candidature validée." : "Candidature refusée.",
+    };
+  } catch (error) {
+    return { status: "error", message: messageFromError(error) };
   }
-
-  const coach = await prisma.coachProfile.findUnique({
-    where: { id: coachId },
-    select: { id: true, slug: true, userId: true },
-  });
-
-  if (!coach) {
-    throw new Error("Candidature introuvable.");
-  }
-
-  await prisma.coachProfile.update({
-    where: { id: coachId },
-    data: {
-      approvalStatus: parsed.data.status,
-      reviewedAt: new Date(),
-      reviewNotes: normalizeOptionalString(parsed.data.reviewNotes),
-    },
-  });
-
-  revalidatePath("/admin");
-  revalidatePath("/coach-studio");
-  revalidatePath(`/coach/${coach.slug}`);
-  revalidatePath("/coachs");
 }
 
-export async function adminToggleProgramPublishAction(programId: string): Promise<void> {
-  await requireAdminUser();
+export async function adminToggleProgramPublishAction(programId: string): Promise<ActionState> {
+  try {
+    await requireAdminUser();
 
-  const program = await prisma.program.findUnique({
-    where: { id: programId },
-    include: {
-      coach: true,
-    },
-  });
+    const program = await prisma.program.findUnique({
+      where: { id: programId },
+      include: {
+        coach: true,
+      },
+    });
 
-  if (!program) {
-    throw new Error("Programme introuvable.");
+    if (!program) {
+      return { status: "error", message: "Programme introuvable. La liste a peut-être changé, recharge la page." };
+    }
+
+    await prisma.program.update({
+      where: { id: programId },
+      data: {
+        isPublished: !program.isPublished,
+      },
+    });
+
+    revalidatePath("/admin");
+    revalidatePath(`/coach/${program.coach.slug}`);
+    revalidatePath(`/programmes/${program.id}`);
+    return {
+      status: "success",
+      message: program.isPublished ? "Programme masqué." : "Programme publié.",
+    };
+  } catch (error) {
+    return { status: "error", message: messageFromError(error) };
   }
-
-  await prisma.program.update({
-    where: { id: programId },
-    data: {
-      isPublished: !program.isPublished,
-    },
-  });
-
-  revalidatePath("/admin");
-  revalidatePath(`/coach/${program.coach.slug}`);
-  revalidatePath(`/programmes/${program.id}`);
 }
 
 export async function adminDeleteProgramAction(programId: string, formData: FormData): Promise<void> {
@@ -2056,7 +2104,7 @@ export async function selectMonthlyProgramAction(
 
 const COVER_IMAGE_DIRECTORY = path.join(process.cwd(), "public", "uploads", "covers");
 const COVER_IMAGE_PUBLIC_PREFIX = "/uploads/covers";
-const MAX_COVER_IMAGE_BYTES = 5 * 1024 * 1024;
+const MAX_COVER_IMAGE_BYTES = 10 * 1024 * 1024;
 
 const PDF_DIRECTORY = path.join(process.cwd(), "public", "uploads", "pdfs");
 const PDF_PUBLIC_PREFIX = "/uploads/pdfs";
@@ -2078,18 +2126,22 @@ async function persistPdf(file: File): Promise<string> {
 }
 
 async function persistCoverImage(file: File): Promise<string> {
-  const allowedTypes = ["image/jpeg", "image/png", "image/webp"];
-  if (!allowedTypes.includes(file.type)) {
-    throw new Error("L'image de couverture doit être un fichier JPG, PNG ou WebP.");
+  if (!file.type.startsWith("image/")) {
+    throw new Error("L'image de couverture doit être un fichier image.");
   }
   if (file.size > MAX_COVER_IMAGE_BYTES) {
     throw new Error("L'image de couverture dépasse la limite de 5 Mo.");
   }
+  // Convertit n'importe quel format d'image source en WebP pour accepter tous les formats.
+  let buffer: Buffer;
+  try {
+    buffer = await sharp(Buffer.from(await file.arrayBuffer())).rotate().webp({ quality: 85 }).toBuffer();
+  } catch {
+    throw new Error("Format d'image non reconnu pour la couverture.");
+  }
   await mkdir(COVER_IMAGE_DIRECTORY, { recursive: true });
-  const ext = file.type === "image/webp" ? "webp" : file.type === "image/png" ? "png" : "jpg";
-  const storedFileName = `${Date.now()}-${randomUUID()}.${ext}`;
+  const storedFileName = `${Date.now()}-${randomUUID()}.webp`;
   const absolutePath = path.join(COVER_IMAGE_DIRECTORY, storedFileName);
-  const buffer = Buffer.from(await file.arrayBuffer());
   await writeFile(absolutePath, buffer);
   return `${COVER_IMAGE_PUBLIC_PREFIX}/${storedFileName}`;
 }

@@ -7,10 +7,95 @@ import { PLAN_MONTHLY_LIMIT } from "@/lib/domain";
 import { NUTRITION_EBOOK_METADATA } from "@/lib/nutrition-ebooks";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
+import { stripe } from "@/lib/stripe";
 import { fullName, getUnlockedMonths } from "@/lib/utils";
 
-const NUTRITION_EBOOKS_PUBLIC_DIR = "/uploads/pdfs";
-const NUTRITION_EBOOKS_ABSOLUTE_DIR = path.join(process.cwd(), "public", "uploads", "pdfs");
+// Dossier dédié des PDF d'ebooks nutrition, distinct de "uploads/pdfs" (PDF de programmes coach) :
+// un dossier partagé faisait que chaque PDF déposé par un coach était auto-enregistré comme ebook.
+const NUTRITION_EBOOKS_PUBLIC_DIR = "/uploads/nutrition-ebooks";
+const NUTRITION_EBOOKS_ABSOLUTE_DIR = path.join(process.cwd(), "public", "uploads", "nutrition-ebooks");
+
+// Safety net for missed/delayed Stripe webhooks: if the user paid (Stripe has an active
+// subscription for them) but our local Subscription row is missing or stale, pull the
+// truth directly from Stripe and sync it, instead of showing the user as unsubscribed.
+async function reconcileSubscriptionFromStripe(userId: string) {
+  const localSub = await prisma.subscription.findUnique({
+    where: { subscriberId: userId },
+    select: { currentPeriodEnd: true, cancelAtPeriodEnd: true },
+  });
+
+  if (localSub && localSub.currentPeriodEnd > new Date() && !localSub.cancelAtPeriodEnd) {
+    return;
+  }
+
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { stripeCustomerId: true },
+  });
+
+  if (!user?.stripeCustomerId) return;
+
+  let stripeSubscriptions;
+  try {
+    stripeSubscriptions = await stripe.subscriptions.list({
+      customer: user.stripeCustomerId,
+      status: "all",
+      limit: 10,
+    });
+  } catch (err) {
+    console.error("Impossible de vérifier les abonnements Stripe :", err);
+    return;
+  }
+
+  const candidate = stripeSubscriptions.data
+    .filter((sub) => ["active", "trialing", "past_due"].includes(sub.status))
+    .sort((a, b) => b.created - a.created)[0];
+
+  if (!candidate) return;
+
+  const { userId: metaUserId, coachId, plan, commitmentMonths } = candidate.metadata ?? {};
+  if (metaUserId !== userId) return;
+
+  const firstItem = candidate.items.data[0];
+  const currentPeriodEnd = firstItem
+    ? new Date(firstItem.current_period_end * 1000)
+    : new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+
+  const commitmentMonthsNum = commitmentMonths ? parseInt(commitmentMonths, 10) : 0;
+  const subscriptionStart = new Date(candidate.start_date * 1000);
+  const commitmentEndDate =
+    commitmentMonthsNum > 0
+      ? new Date(
+          subscriptionStart.getFullYear(),
+          subscriptionStart.getMonth() + commitmentMonthsNum,
+          subscriptionStart.getDate(),
+        )
+      : null;
+
+  await prisma.subscription.upsert({
+    where: { subscriberId: userId },
+    update: {
+      coachId: coachId ?? null,
+      plan: plan ?? "ESSENTIELLE",
+      stripeSubscriptionId: candidate.id,
+      status: candidate.status,
+      currentPeriodEnd,
+      cancelAtPeriodEnd: candidate.cancel_at_period_end,
+      pendingCoachId: null,
+      ...(commitmentEndDate ? { commitmentEndDate } : {}),
+    },
+    create: {
+      subscriberId: userId,
+      coachId: coachId ?? null,
+      plan: plan ?? "ESSENTIELLE",
+      stripeSubscriptionId: candidate.id,
+      status: candidate.status,
+      currentPeriodEnd,
+      cancelAtPeriodEnd: candidate.cancel_at_period_end,
+      ...(commitmentEndDate ? { commitmentEndDate } : {}),
+    },
+  });
+}
 
 async function listNutritionPdfFiles() {
   try {
@@ -213,6 +298,9 @@ export async function getMarketplaceData(
 
 export async function getCoachPageData(slug: string) {
   const user = await getCurrentUser();
+  if (user) {
+    await reconcileSubscriptionFromStripe(user.id);
+  }
   const coach = await prisma.coachProfile.findUnique({
     where: { slug },
     include: {
@@ -298,9 +386,20 @@ export async function getCoachPageData(slug: string) {
   const selectionLimitReached = selectedProgramIds.size >= planLimit;
 
   // Can the user subscribe to this coach?
+  // "elsewhere" only applies if they're already assigned to a DIFFERENT coach —
+  // a platform plan with coachId === null hasn't picked a coach yet, so it doesn't count.
   const hasActiveSubElsewhere = Boolean(
     activeSubscription &&
+      activeSubscription.coachId !== null &&
       activeSubscription.coachId !== coach.id &&
+      activeSubscription.currentPeriodEnd > new Date() &&
+      !activeSubscription.cancelAtPeriodEnd,
+  );
+
+  // Active platform plan paid for, but no coach picked yet — should get this coach for free/immediately.
+  const needsCoachSelection = Boolean(
+    activeSubscription &&
+      activeSubscription.coachId === null &&
       activeSubscription.currentPeriodEnd > new Date() &&
       !activeSubscription.cancelAtPeriodEnd,
   );
@@ -344,6 +443,7 @@ export async function getCoachPageData(slug: string) {
     planLimit,
     selectionLimitReached,
     hasActiveSubElsewhere,
+    needsCoachSelection,
     switchPendingToThisCoach,
     activeSubscription,
   };
@@ -496,6 +596,8 @@ export async function getProgramPageData(programId: string) {
 }
 
 export async function getUserDashboardData(userId: string) {
+  await reconcileSubscriptionFromStripe(userId);
+
   const now = new Date();
   const currentMonth = now.getMonth() + 1;
   const currentYear = now.getFullYear();
@@ -786,7 +888,6 @@ export async function getAdminDashboardData() {
     }),
     prisma.program.findMany({
       orderBy: { updatedAt: "desc" },
-      take: 12,
       include: {
         coach: {
           include: {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
 import Link from "next/link";
 
 import { AdminUploadProgramForm } from "@/components/admin-upload-program-form";
@@ -17,7 +17,7 @@ import {
   adminSavePromoCodeAction,
   adminDeleteUserAction,
   adminReviewCoachApplicationAction,
-  adminReviewProgramSubmissionFormAction,
+  adminReviewProgramSubmissionAction,
   adminToggleProgramPublishAction,
   adminUpdateUserRoleAction,
 } from "@/lib/actions";
@@ -303,6 +303,17 @@ function DashboardPanel({ data }: { data: AdminData }) {
 }
 
 function ApplicationsPanel({ data }: { data: AdminData }) {
+  const [feedback, setFeedback] = useState<Record<string, { status: string; message: string }>>({});
+
+  async function handleReview(coachId: string, event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    // Le bouton cliqué (status=APPROVED/REJECTED) n'est inclus dans FormData que si on précise le submitter.
+    const submitter = (event.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
+    const formData = new FormData(event.currentTarget, submitter ?? undefined);
+    const result = await adminReviewCoachApplicationAction(coachId, formData);
+    setFeedback((prev) => ({ ...prev, [coachId]: { status: result.status, message: result.message ?? "" } }));
+  }
+
   return (
     <div>
       <SectionTitle
@@ -398,7 +409,7 @@ function ApplicationsPanel({ data }: { data: AdminData }) {
                 )}
               </div>
               <div className="mt-4 lg:mt-0">
-                <form action={adminReviewCoachApplicationAction.bind(null, coach.id)} className="space-y-3">
+                <form onSubmit={(event) => handleReview(coach.id, event)} className="space-y-3">
                   <textarea name="reviewNotes" defaultValue={coach.reviewNotes || ""} className="field min-h-28" placeholder="Retour interne ou motif de refus…" />
                   <div className="grid gap-3 sm:grid-cols-2">
                     <button type="submit" name="status" value="APPROVED" className="app-button-accent py-2.5 text-xs font-black uppercase tracking-widest transition hover:bg-white">
@@ -408,6 +419,11 @@ function ApplicationsPanel({ data }: { data: AdminData }) {
                       Refuser
                     </button>
                   </div>
+                  {feedback[coach.id] ? (
+                    <p className={`text-xs font-semibold ${feedback[coach.id].status === "success" ? "text-emerald-400" : "text-rose-400"}`}>
+                      {feedback[coach.id].message}
+                    </p>
+                  ) : null}
                 </form>
               </div>
             </div>
@@ -518,6 +534,12 @@ function CoachesPanel({ data }: { data: AdminData }) {
 function SubmissionsPanel({ data }: { data: AdminData }) {
   const pending = data.programSubmissions.filter((s) => s.status === "PENDING");
   const processed = data.programSubmissions.filter((s) => s.status !== "PENDING");
+  const [feedback, setFeedback] = useState<Record<string, { status: string; message: string }>>({});
+
+  async function handleReview(submissionId: string, formData: FormData) {
+    const result = await adminReviewProgramSubmissionAction({ status: "idle" }, formData);
+    setFeedback((prev) => ({ ...prev, [submissionId]: { status: result.status, message: result.message ?? "" } }));
+  }
 
   return (
     <div>
@@ -579,18 +601,23 @@ function SubmissionsPanel({ data }: { data: AdminData }) {
                   <p className="mt-3 text-xs text-amber-400/70">⚠️ Aucun PDF déposé</p>
                 )}
                 <div className="mt-5 grid gap-4 rounded-[16px] border border-white/5 bg-white/[0.02] p-4 lg:grid-cols-2">
-                  <form action={adminReviewProgramSubmissionFormAction} className="space-y-3">
+                  <form action={(formData) => handleReview(sub.id, formData)} className="space-y-3">
                     <input type="hidden" name="submissionId" value={sub.id} />
                     <input type="hidden" name="status" value="APPROVED" />
                     <input name="adminNotes" className="field text-sm" placeholder="Note admin (optionnel)…" />
                     <button type="submit" className="rounded-full bg-emerald-500 px-5 py-2 text-xs font-black uppercase tracking-wider text-white transition hover:bg-emerald-400">✓ Approuver et publier</button>
                   </form>
-                  <form action={adminReviewProgramSubmissionFormAction} className="space-y-3">
+                  <form action={(formData) => handleReview(sub.id, formData)} className="space-y-3">
                     <input type="hidden" name="submissionId" value={sub.id} />
                     <input type="hidden" name="status" value="REJECTED" />
                     <input name="adminNotes" className="field text-sm" placeholder="Motif de refus…" />
                     <button type="submit" className="rounded-full bg-rose-500/80 px-5 py-2 text-xs font-black uppercase tracking-wider text-white transition hover:bg-rose-500">✕ Refuser</button>
                   </form>
+                  {feedback[sub.id] ? (
+                    <p className={`text-xs font-semibold lg:col-span-2 ${feedback[sub.id].status === "success" ? "text-emerald-400" : "text-rose-400"}`}>
+                      {feedback[sub.id].message}
+                    </p>
+                  ) : null}
                 </div>
               </div>
             );
@@ -633,6 +660,13 @@ function SubmissionsPanel({ data }: { data: AdminData }) {
 }
 
 function ProgramsPanel({ data }: { data: AdminData }) {
+  const [feedback, setFeedback] = useState<Record<string, { status: string; message: string }>>({});
+
+  async function handleTogglePublish(programId: string) {
+    const result = await adminToggleProgramPublishAction(programId);
+    setFeedback((prev) => ({ ...prev, [programId]: { status: result.status, message: result.message ?? "" } }));
+  }
+
   return (
     <div>
       <SectionTitle eyebrow="Catalogue" title="Programmes" subtitle="Publier ou masquer les programmes de la plateforme." />
@@ -654,13 +688,20 @@ function ProgramsPanel({ data }: { data: AdminData }) {
                 {program.pdfUrl && <span>PDF</span>}
                 <span>Màj {formatDate(program.updatedAt)}</span>
               </div>
+              {feedback[program.id] ? (
+                <p className={`mt-2 text-xs font-semibold ${feedback[program.id].status === "success" ? "text-emerald-400" : "text-rose-400"}`}>
+                  {feedback[program.id].message}
+                </p>
+              ) : null}
             </div>
             <div className="mt-3 flex flex-wrap items-center gap-2 lg:mt-0 lg:flex-col lg:items-end">
-              <form action={adminToggleProgramPublishAction.bind(null, program.id)}>
-                <button type="submit" className="app-button-accent px-4 py-2 text-[10px] font-black uppercase tracking-widest transition hover:bg-white">
-                  {program.isPublished ? "Dépublier" : "Publier"}
-                </button>
-              </form>
+              <button
+                type="button"
+                onClick={() => handleTogglePublish(program.id)}
+                className="app-button-accent px-4 py-2 text-[10px] font-black uppercase tracking-widest transition hover:bg-white"
+              >
+                {program.isPublished ? "Dépublier" : "Publier"}
+              </button>
               <Link href={`/programmes/${program.id}`} className="app-button-ghost px-4 py-2 text-center text-[10px] font-black uppercase tracking-widest text-slate-100 transition hover:border-[var(--accent)] hover:text-[var(--accent)]">
                 Ouvrir
               </Link>
@@ -859,9 +900,22 @@ function ImportPanel({ data }: { data: AdminData }) {
 function NutritionEbooksPanel({ data }: { data: AdminData }) {
   const [state, setState] = useState<{ status: string; message: string } | null>(null);
 
-  async function handleSave(formData: FormData) {
-    const result = await adminSaveNutritionEbookAction({ status: "idle" }, formData);
-    setState({ status: result.status, message: result.message ?? "" });
+  // Utilise onSubmit + preventDefault plutôt que la prop "action" : React réinitialise
+  // automatiquement un <form action={...}> après tout appel qui ne lève pas d'exception,
+  // y compris quand le serveur renvoie un statut "error" (ex : titre trop court, PDF manquant).
+  // Ça effaçait titre/description/photos dès la moindre erreur de saisie. On ne réinitialise
+  // désormais qu'en cas de succès, et uniquement pour le formulaire d'ajout.
+  function handleSubmit(isCreateForm: boolean) {
+    return async (event: FormEvent<HTMLFormElement>) => {
+      event.preventDefault();
+      const form = event.currentTarget;
+      const formData = new FormData(form);
+      const result = await adminSaveNutritionEbookAction({ status: "idle" }, formData);
+      setState({ status: result.status, message: result.message ?? "" });
+      if (result.status === "success" && isCreateForm) {
+        form.reset();
+      }
+    };
   }
 
   return (
@@ -874,13 +928,13 @@ function NutritionEbooksPanel({ data }: { data: AdminData }) {
 
       <div className="mb-8 rounded-[20px] border border-white/5 bg-white/[0.01] p-5">
         <p className="mb-3 text-xs font-bold uppercase tracking-[0.2em] text-white/50">Ajouter un ebook</p>
-        <form action={handleSave} className="grid gap-3 lg:grid-cols-2">
+        <form onSubmit={handleSubmit(true)} className="grid gap-3 lg:grid-cols-2">
           <input name="title" required placeholder="Titre affiché" className="field" />
           <input name="eyebrow" placeholder="Label court (ex : Sèche, Masse, Nutrition)" className="field" />
           <textarea name="description" required placeholder="Description visible dans la bibliothèque" className="field min-h-28 lg:col-span-2" />
           <input name="sortOrder" type="number" min={0} defaultValue={data.nutritionEbooks.length + 1} className="field" />
           <input name="ebookFile" type="file" accept="application/pdf,.pdf" className="field file:mr-3 file:rounded-full file:border-0 file:bg-[var(--accent)] file:px-3 file:py-1.5 file:text-xs file:font-black file:text-black" />
-          <input name="coverImageFile" type="file" accept="image/jpeg,image/png,image/webp" className="field file:mr-3 file:rounded-full file:border-0 file:bg-[var(--accent)] file:px-3 file:py-1.5 file:text-xs file:font-black file:text-black" />
+          <input name="coverImageFile" type="file" accept="image/*" className="field file:mr-3 file:rounded-full file:border-0 file:bg-[var(--accent)] file:px-3 file:py-1.5 file:text-xs file:font-black file:text-black" />
           <div className="lg:col-span-2 flex items-center gap-3">
             <button type="submit" className="app-button-accent px-5 py-2.5 text-xs font-black uppercase tracking-widest">
               Ajouter l'ebook
@@ -926,7 +980,7 @@ function NutritionEbooksPanel({ data }: { data: AdminData }) {
               </div>
 
               <div className="grid gap-3 lg:grid-cols-2">
-                <form action={handleSave} className="grid gap-3 lg:col-span-2 lg:grid-cols-2">
+                <form onSubmit={handleSubmit(false)} className="grid gap-3 lg:col-span-2 lg:grid-cols-2">
                 <input type="hidden" name="ebookId" value={ebook.id} />
                 <input type="hidden" name="currentFileName" value={ebook.fileName} />
                 <input type="hidden" name="currentFileUrl" value={ebook.fileUrl} />
@@ -936,7 +990,7 @@ function NutritionEbooksPanel({ data }: { data: AdminData }) {
                 <textarea name="description" defaultValue={ebook.description} required className="field min-h-28 lg:col-span-2" />
                 <input name="sortOrder" type="number" min={0} defaultValue={ebook.sortOrder} className="field" />
                 <input name="ebookFile" type="file" accept="application/pdf,.pdf" className="field file:mr-3 file:rounded-full file:border-0 file:bg-[var(--accent)] file:px-3 file:py-1.5 file:text-xs file:font-black file:text-black" />
-                <input name="coverImageFile" type="file" accept="image/jpeg,image/png,image/webp" className="field file:mr-3 file:rounded-full file:border-0 file:bg-[var(--accent)] file:px-3 file:py-1.5 file:text-xs file:font-black file:text-black" />
+                <input name="coverImageFile" type="file" accept="image/*" className="field file:mr-3 file:rounded-full file:border-0 file:bg-[var(--accent)] file:px-3 file:py-1.5 file:text-xs file:font-black file:text-black" />
                 <div className="lg:col-span-2 flex flex-wrap items-center gap-3 pt-1">
                   <button type="submit" className="app-button-accent px-5 py-2.5 text-xs font-black uppercase tracking-widest">
                     Enregistrer les modifications
@@ -960,10 +1014,37 @@ function NutritionEbooksPanel({ data }: { data: AdminData }) {
 }
 
 function PromoCodesPanel({ data }: { data: AdminData }) {
+  const [feedback, setFeedback] = useState<{ status: string; message: string } | null>(null);
+
+  function handleSave(isCreateForm: boolean) {
+    return async (event: FormEvent<HTMLFormElement>) => {
+      event.preventDefault();
+      const form = event.currentTarget;
+      const formData = new FormData(form);
+      const result = await adminSavePromoCodeAction({ status: "idle" }, formData);
+      setFeedback({ status: result.status, message: result.message ?? "" });
+      if (result.status === "success" && isCreateForm) {
+        form.reset();
+      }
+    };
+  }
+
+  async function handleDelete(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const formData = new FormData(event.currentTarget);
+    const result = await adminDeletePromoCodeAction({ status: "idle" }, formData);
+    setFeedback({ status: result.status, message: result.message ?? "" });
+  }
+
   return (
     <div>
       <SectionTitle eyebrow="Tarification" title="Codes promo" subtitle="Gère la remise, les offres concernées et sa date de fin." />
-      <form action={adminSavePromoCodeAction} className="mb-6 grid gap-4 rounded-[18px] border border-white/6 bg-white/[0.02] p-5 md:grid-cols-2">
+      {feedback ? (
+        <p className={`mb-3 text-xs font-semibold ${feedback.status === "success" ? "text-emerald-400" : "text-rose-400"}`}>
+          {feedback.message}
+        </p>
+      ) : null}
+      <form onSubmit={handleSave(true)} className="mb-6 grid gap-4 rounded-[18px] border border-white/6 bg-white/[0.02] p-5 md:grid-cols-2">
         <label className="text-xs font-semibold uppercase tracking-wider text-slate-400">Code<input name="code" required minLength={3} maxLength={40} className="field mt-2 uppercase" placeholder="LANCEMENT100T" /></label>
         <label className="text-xs font-semibold uppercase tracking-wider text-slate-400">Remise en euros<input name="amountOffEuros" required type="number" min="0.01" max="49.90" step="0.01" defaultValue="10.00" className="field mt-2" /></label>
         <label className="text-xs font-semibold uppercase tracking-wider text-slate-400">Valide jusqu’au<input name="validUntil" type="date" className="field mt-2" /></label>
@@ -977,7 +1058,7 @@ function PromoCodesPanel({ data }: { data: AdminData }) {
       <div className="space-y-4">
         {data.promoCodes.map((promoCode) => (
           <div key={promoCode.id} className="rounded-[18px] border border-white/6 bg-white/[0.01] p-5">
-            <form action={adminSavePromoCodeAction} className="grid gap-3 md:grid-cols-[1fr_130px_180px_1.2fr_auto] md:items-end">
+            <form onSubmit={handleSave(false)} className="grid gap-3 md:grid-cols-[1fr_130px_180px_1.2fr_auto] md:items-end">
               <input type="hidden" name="promoCodeId" value={promoCode.id} />
               <label className="text-xs text-slate-400">Code<input name="code" required defaultValue={promoCode.code} className="field mt-1 uppercase" /></label>
               <label className="text-xs text-slate-400">Remise (€)<input name="amountOffEuros" required type="number" min="0.01" max="49.90" step="0.01" defaultValue={(promoCode.amountOff / 100).toFixed(2)} className="field mt-1" /></label>
@@ -988,7 +1069,7 @@ function PromoCodesPanel({ data }: { data: AdminData }) {
               </fieldset>
               <button type="submit" className="rounded-full border border-[var(--accent)]/40 px-4 py-2 text-xs font-black uppercase text-[var(--accent)]">Modifier</button>
             </form>
-            <form action={adminDeletePromoCodeAction} className="mt-3 flex justify-end">
+            <form onSubmit={handleDelete} className="mt-3 flex justify-end">
               <input type="hidden" name="promoCodeId" value={promoCode.id} />
               <button type="submit" className="text-xs font-semibold text-rose-300 hover:text-rose-200">Supprimer</button>
             </form>

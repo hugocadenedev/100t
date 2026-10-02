@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
+import ChooseCoachButton from "@/components/choose-coach-button";
 import SelectProgramButton from "@/components/select-program-button";
 import { SubscribeModal, SwitchCoachModal } from "@/components/subscribe-modal";
 import { getCoachPageData } from "@/lib/data";
@@ -66,7 +67,7 @@ export default async function CoachPage({ params }: { params: Promise<{ slug: st
 
   if (!data.coach) notFound();
 
-  const { coach, isSubscribed, hasActivePlatformSub, selectedProgramIds, planLimit, selectionLimitReached, hasActiveSubElsewhere, switchPendingToThisCoach, activeSubscription, user } = data;
+  const { coach, isSubscribed, hasActivePlatformSub, selectedProgramIds, planLimit, selectionLimitReached, hasActiveSubElsewhere, needsCoachSelection, switchPendingToThisCoach, activeSubscription, user } = data;
 
   const socialLinks = [
     { label: "Instagram", href: coach.instagramUrl },
@@ -476,7 +477,12 @@ export default async function CoachPage({ params }: { params: Promise<{ slug: st
                 {formatPrice(coach.monthlyPrice)} / mois · annulable à tout moment
               </div>
             </div>
-            {hasActiveSubElsewhere ? (
+            {needsCoachSelection ? (
+              <ChooseCoachButton
+                coachId={coach.id}
+                className="app-button-accent inline-flex items-center justify-center px-5 py-3 text-xs font-black uppercase tracking-[0.14em]"
+              />
+            ) : hasActiveSubElsewhere ? (
               <SwitchCoachModal coachId={coach.id} coachName={coach.displayName} monthlyPrice={coach.monthlyPrice} />
             ) : (
               <SubscribeModal

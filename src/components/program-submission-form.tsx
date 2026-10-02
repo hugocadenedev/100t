@@ -73,12 +73,12 @@ function CoverDropZone({
 
   const handleFile = (file: File) => {
     setError(null);
-    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
-      setError('Format invalide. Utilise JPG, PNG ou WebP.');
+    if (!file.type.startsWith('image/')) {
+      setError('Le fichier doit être une image.');
       return;
     }
-    if (file.size > 5 * 1024 * 1024) {
-      setError('L\'image dépasse la limite de 5 Mo.');
+    if (file.size > 10 * 1024 * 1024) {
+      setError('L\'image dépasse la limite de 10 Mo.');
       return;
     }
     const url = URL.createObjectURL(file);
@@ -114,13 +114,13 @@ function CoverDropZone({
           <div className="flex flex-col items-center gap-3 px-4 py-6 text-center">
             <div className="flex h-12 w-12 items-center justify-center rounded-full bg-white/6 text-2xl">🖼</div>
             <p className="text-sm font-medium text-white/70">Glisse une image ici</p>
-            <p className="text-xs text-white/40">JPG, PNG ou WebP · Max 5 Mo</p>
+            <p className="text-xs text-white/40">Tous formats d'image · Max 10 Mo</p>
           </div>
         )}
         <input
           ref={inputRef}
           type="file"
-          accept="image/jpeg,image/png,image/webp"
+          accept="image/*"
           className="sr-only"
           onChange={(e) => {
             const file = e.target.files?.[0];

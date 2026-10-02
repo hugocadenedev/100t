@@ -96,7 +96,7 @@ function PhotoDropzone({ name = "photoUrl" }: { name?: string }) {
             <span className="text-xs text-white/40">
               Glisse ta photo ici ou <span className="font-semibold text-[var(--accent)]">parcourir</span>
             </span>
-            <span className="text-[10px] text-white/20">JPG, PNG, WebP • max 5 Mo</span>
+            <span className="text-[10px] text-white/20">Tous formats d'image • max 12 Mo</span>
           </div>
         )}
 
@@ -116,7 +116,7 @@ function PhotoDropzone({ name = "photoUrl" }: { name?: string }) {
       <input
         ref={inputRef}
         type="file"
-        accept="image/jpeg,image/png,image/webp,image/gif"
+        accept="image/*"
         className="hidden"
         onChange={(e) => handleFiles(e.target.files)}
       />
