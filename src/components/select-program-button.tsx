@@ -1,6 +1,6 @@
 "use client";
 
-import { useTransition } from "react";
+import { useState, useTransition } from "react";
 
 import { selectMonthlyProgramAction } from "@/lib/actions";
 
@@ -12,27 +12,34 @@ interface SelectProgramButtonProps {
 
 export default function SelectProgramButton({ programId, className, confirmMessage }: SelectProgramButtonProps) {
   const [isPending, startTransition] = useTransition();
-  const now = new Date();
-  const month = now.getMonth() + 1;
-  const year = now.getFullYear();
+  const [error, setError] = useState<string | null>(null);
 
   function handleSelect() {
     if (confirmMessage && !window.confirm(confirmMessage)) {
       return;
     }
 
+    setError(null);
+    const now = new Date();
     startTransition(async () => {
-      await selectMonthlyProgramAction(programId, month, year);
+      const result = await selectMonthlyProgramAction(programId, now.getMonth() + 1, now.getFullYear());
+      if (result.status === "error") {
+        setError(result.message ?? "La sélection a échoué. Réessaie.");
+      }
     });
   }
 
   return (
-    <button
-      onClick={handleSelect}
-      disabled={isPending}
-      className={className}
-    >
-      {isPending ? "Sélection…" : "Sélectionner ce mois"}
-    </button>
+    <div>
+      <button
+        type="button"
+        onClick={handleSelect}
+        disabled={isPending}
+        className={className}
+      >
+        {isPending ? "Sélection…" : "Sélectionner ce mois"}
+      </button>
+      {error && <p className="mt-2 text-xs font-medium text-red-400">{error}</p>}
+    </div>
   );
 }

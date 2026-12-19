@@ -85,24 +85,45 @@ export function difficultyOptions() {
  * Ex : abonné le 14 mai → mois 2 débloqué le 14 juin, mois 3 le 14 juillet, etc.
  */
 export function getUnlockedMonths(startedAt: Date, now: Date = new Date()): number {
-  let months =
-    (now.getFullYear() - startedAt.getFullYear()) * 12 +
-    (now.getMonth() - startedAt.getMonth());
-  // Si le jour du mois courant est avant le jour de début, le renouvellement n'a pas encore eu lieu
-  if (now.getDate() < startedAt.getDate()) {
-    months -= 1;
+  // Mois 1 est toujours disponible ; le mois N+1 l'est dès que sa date de déblocage est passée.
+  let unlocked = 1;
+  while (unlocked < 600 && getMonthUnlockDate(startedAt, unlocked + 1) <= now) {
+    unlocked += 1;
   }
-  // Mois 1 est toujours disponible (months = 0 → 1 débloqué)
-  return Math.max(1, months + 1);
+  return unlocked;
 }
 
 /**
  * Retourne la date à laquelle le mois N d'un programme sera débloqué,
  * calculée à partir de la date de début d'abonnement.
  * Mois 1 → même jour que startedAt. Mois 2 → startedAt + 1 mois. Etc.
+ * Un début le 31 tombe le dernier jour des mois plus courts (31 janv. → 28 ou 29 févr. → 31 mars).
  */
 export function getMonthUnlockDate(startedAt: Date, monthNumber: number): Date {
+  const targetMonthIndex = startedAt.getMonth() + (monthNumber - 1);
+  const year = startedAt.getFullYear() + Math.floor(targetMonthIndex / 12);
+  const month = ((targetMonthIndex % 12) + 12) % 12;
+  const lastDayOfMonth = new Date(year, month + 1, 0).getDate();
   const d = new Date(startedAt);
-  d.setMonth(d.getMonth() + (monthNumber - 1));
+  d.setFullYear(year, month, Math.min(startedAt.getDate(), lastDayOfMonth));
   return d;
+}
+
+type SubmissionVersion = {
+  status: string;
+  reviewedAt: Date | null;
+  createdAt: Date;
+};
+
+/**
+ * Plusieurs dépôts peuvent pointer vers le même programme : modifier un programme approuvé crée une copie.
+ * La version montrée aux abonnés est la dernière approuvée ; à défaut, la dernière revue, puis la plus récente.
+ */
+export function pickPublishedSubmission<T extends SubmissionVersion>(submissions: T[]): T | null {
+  const time = (date: Date | null) => (date ? date.getTime() : 0);
+  const byLatest = (a: T, b: T) =>
+    time(b.reviewedAt) - time(a.reviewedAt) || b.createdAt.getTime() - a.createdAt.getTime();
+  const approved = submissions.filter((submission) => submission.status === "APPROVED").sort(byLatest);
+  if (approved.length) return approved[0];
+  return [...submissions].sort(byLatest)[0] ?? null;
 }

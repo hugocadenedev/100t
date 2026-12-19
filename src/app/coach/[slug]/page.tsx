@@ -67,7 +67,7 @@ export default async function CoachPage({ params }: { params: Promise<{ slug: st
 
   if (!data.coach) notFound();
 
-  const { coach, isSubscribed, hasActivePlatformSub, selectedProgramIds, planLimit, selectionLimitReached, hasActiveSubElsewhere, needsCoachSelection, switchPendingToThisCoach, activeSubscription, user } = data;
+  const { coach, isSubscribed, hasFullAccess, hasActivePlatformSub, selectedProgramIds, planLimit, selectionLimitReached, hasActiveSubElsewhere, needsCoachSelection, switchPendingToThisCoach, activeSubscription, user } = data;
 
   const socialLinks = [
     { label: "Instagram", href: coach.instagramUrl },
@@ -278,8 +278,8 @@ export default async function CoachPage({ params }: { params: Promise<{ slug: st
                         <p className="mt-1.5 line-clamp-2 text-[13px] leading-5 text-white/68">{program.description}</p>
                       </div>
                       <div className="mt-auto pt-1">
-                        {isSubscribed ? (
-                          // Legacy: old-style coach subscription — direct access
+                        {hasFullAccess ? (
+                          // Admin or the coach himself: direct access, no monthly selection
                           <Link
                             href={`/programmes/${program.id}`}
                             className="app-button-accent inline-flex w-full items-center justify-center px-4 py-2.5 text-xs font-bold uppercase tracking-[0.14em]"

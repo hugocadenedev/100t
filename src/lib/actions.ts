@@ -37,7 +37,7 @@ import {
   type ActionState,
   workoutSessionSchema,
 } from "@/lib/validations";
-import { slugify } from "@/lib/utils";
+import { pickPublishedSubmission, slugify } from "@/lib/utils";
 import { stripe } from "@/lib/stripe";
 import { getNutritionEbooks } from "@/lib/data";
 
@@ -2055,10 +2055,12 @@ export async function selectMonthlyProgramAction(
     const plan = subscription.plan ?? "ESSENTIELLE";
     const limit = PLAN_MONTHLY_LIMIT[plan] ?? 1;
 
-    const submission = await prisma.programSubmission.findFirst({
-      where: { linkedProgramId: programId },
-      select: { durationMonths: true },
-    });
+    const submission = pickPublishedSubmission(
+      await prisma.programSubmission.findMany({
+        where: { linkedProgramId: programId },
+        select: { durationMonths: true, status: true, reviewedAt: true, createdAt: true },
+      }),
+    );
 
     if (plan === "ESSENTIELLE_ANNUELLE" && (submission?.durationMonths ?? 1) > 1) {
       return {

@@ -61,6 +61,7 @@ export function MonthlyProgramSelector({
   const [month, setMonth] = useState(now.getMonth() + 1);
   const [year, setYear] = useState(now.getFullYear());
   const [isPending, startTransition] = useTransition();
+  const [selectionError, setSelectionError] = useState<string | null>(null);
 
   const currentSelections = monthlySelections.filter((s) => s.month === month && s.year === year);
   const remainingSelections = Math.max(selectionLimit - currentSelections.length, 0);
@@ -101,8 +102,12 @@ export function MonthlyProgramSelector({
       return;
     }
 
+    setSelectionError(null);
     startTransition(async () => {
-      await selectMonthlyProgramAction(programId, month, year);
+      const result = await selectMonthlyProgramAction(programId, month, year);
+      if (result.status === "error") {
+        setSelectionError(result.message ?? "La sélection a échoué. Réessaie.");
+      }
     });
   };
 
@@ -135,6 +140,10 @@ export function MonthlyProgramSelector({
           </button>
         </div>
       </div>
+
+      {selectionError ? (
+        <p className="rounded-[14px] border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-300">{selectionError}</p>
+      ) : null}
 
       {currentSelections.length ? (
         <div className="rounded-[22px] border border-[var(--accent)]/30 bg-[rgba(207,253,90,0.05)] p-5">

@@ -8,7 +8,7 @@ import { NUTRITION_EBOOK_METADATA } from "@/lib/nutrition-ebooks";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
 import { stripe } from "@/lib/stripe";
-import { fullName, getUnlockedMonths } from "@/lib/utils";
+import { fullName, getUnlockedMonths, pickPublishedSubmission } from "@/lib/utils";
 
 // Dossier dédié des PDF d'ebooks nutrition, distinct de "uploads/pdfs" (PDF de programmes coach) :
 // un dossier partagé faisait que chaque PDF déposé par un coach était auto-enregistré comme ebook.
@@ -367,6 +367,9 @@ export async function getCoachPageData(slug: string) {
         activeSubscription.currentPeriodEnd > new Date()),
   );
 
+  // Admin and the coach himself open every program directly; subscribers go through the monthly selection.
+  const hasFullAccess = Boolean(user?.role === "ADMIN" || isOwner);
+
   // Current month selections for the user (to show which programs are already selected)
   const now = new Date();
   const currentMonth = now.getMonth() + 1;
@@ -419,11 +422,17 @@ export async function getCoachPageData(slug: string) {
           durationMonths: true,
           sessionsPerWeek: true,
           level: true,
+          status: true,
+          reviewedAt: true,
+          createdAt: true,
         },
       })
     : [];
   const submissionByProgramId = Object.fromEntries(
-    submissions.map((s) => [s.linkedProgramId, s]),
+    programIds.map((programId) => [
+      programId,
+      pickPublishedSubmission(submissions.filter((s) => s.linkedProgramId === programId)),
+    ]),
   );
 
   return {
@@ -438,6 +447,7 @@ export async function getCoachPageData(slug: string) {
       displayName: fullName(coach.user.firstName, coach.user.lastName),
     },
     isSubscribed,
+    hasFullAccess,
     hasActivePlatformSub,
     selectedProgramIds,
     planLimit,
@@ -511,13 +521,15 @@ export async function getProgramPageData(programId: string) {
 
   if (user?.role === "ADMIN" || isOwner) {
     unlockedMonths = null; // aucune restriction
-  } else if (canAccess && hasActiveSub && subscription?.startedAt) {
-    // Utilise la date de début d'abonnement pour calculer les mois débloqués
-    subscriptionStartedAt = subscription.startedAt;
-    unlockedMonths = getUnlockedMonths(subscription.startedAt);
+  } else if (canAccess && subscription?.startedAt) {
+    // Mois débloqués depuis le début de l'abonnement. Un abonnement terminé garde les mois
+    // débloqués pendant qu'il était payé, sans débloquer la suite.
+    subscriptionStartedAt = hasActiveSub ? subscription.startedAt : null;
+    const countUntil = hasActiveSub ? new Date() : subscription.currentPeriodEnd;
+    unlockedMonths = getUnlockedMonths(subscription.startedAt, countUntil);
   } else if (canAccess) {
-    // Accès via sélection mais pas de startedAt connu → tout débloquer
-    unlockedMonths = null;
+    // Sélection sans abonnement connu (abonnement supprimé) → seulement le premier mois
+    unlockedMonths = 1;
   } else {
     unlockedMonths = 0; // aucun accès
   }
@@ -547,11 +559,13 @@ export async function getProgramPageData(programId: string) {
     return null;
   }
 
-  // Fetch monthly PDFs from the linked submission
-  const submission = await prisma.programSubmission.findFirst({
-    where: { linkedProgramId: programId },
-    include: { pdfs: { orderBy: { monthNumber: "asc" } } },
-  });
+  // Fetch monthly PDFs from the published version of the program (a modification creates a copy)
+  const submission = pickPublishedSubmission(
+    await prisma.programSubmission.findMany({
+      where: { linkedProgramId: programId },
+      include: { pdfs: { orderBy: { monthNumber: "asc" } } },
+    }),
+  );
 
   if (user) {
     await prisma.viewedProgram.upsert({
