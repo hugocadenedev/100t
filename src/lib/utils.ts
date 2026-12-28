@@ -142,3 +142,16 @@ export function pickPublishedSubmission<T extends SubmissionVersion>(submissions
   if (approved.length) return approved[0];
   return [...submissions].sort(byLatest)[0] ?? null;
 }
+
+// Dossiers privés : même liste que PRIVATE_UPLOAD_FOLDERS dans src/lib/storage.ts.
+const PRIVATE_UPLOAD_URL = /^\/uploads\/(pdfs|programs|nutrition-ebooks|diplomas)\//;
+
+/**
+ * Lien à afficher pour un fichier déposé. Les URL privées enregistrées en base (/uploads/pdfs/…)
+ * deviennent /fichiers/pdfs/…, servi par l'application avec contrôle d'accès ; les autres restent telles quelles.
+ */
+export function fileHref(url: string): string;
+export function fileHref(url: string | null | undefined): string | null | undefined;
+export function fileHref(url: string | null | undefined) {
+  return url ? url.replace(PRIVATE_UPLOAD_URL, "/fichiers/$1/") : url;
+}

@@ -9,7 +9,7 @@ import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
 import { stripe } from "@/lib/stripe";
 import { uploadDirectory } from "@/lib/storage";
-import { fullName, getSelectionPeriod, getUnlockedMonths, pickPublishedSubmission } from "@/lib/utils";
+import { fileHref, fullName, getSelectionPeriod, getUnlockedMonths, pickPublishedSubmission } from "@/lib/utils";
 
 // Dossier dédié des PDF d'ebooks nutrition, distinct de "uploads/pdfs" (PDF de programmes coach) :
 // un dossier partagé faisait que chaque PDF déposé par un coach était auto-enregistré comme ebook.
@@ -1116,7 +1116,7 @@ export async function getNutritionEbooks() {
     coverImageUrl: ebook.coverImageUrl,
     eyebrow: ebook.eyebrow ?? "Nutrition",
     order: ebook.sortOrder,
-    href: ebook.fileUrl,
+    href: fileHref(ebook.fileUrl),
   }));
 }
 

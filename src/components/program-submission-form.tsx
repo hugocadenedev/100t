@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 
 import { removeProgramSubmissionAction, removeSubmissionPdfAction, submitProgramAction } from "@/lib/actions";
 import { EQUIPMENT_OPTIONS, ProgramLevel, programLevelValues } from "@/lib/domain";
-import { programLevelLabels } from "@/lib/utils";
+import { fileHref, programLevelLabels } from "@/lib/utils";
 import { initialActionState } from "@/lib/validations";
 import type { ProgramLevelValue } from "@/lib/domain";
 
@@ -734,7 +734,7 @@ function MonthlyPdfManager({ submission }: { submission: ProgramSubmission }) {
                 </span>
                 {existingPdf ? (
                   <a
-                    href={existingPdf.pdfUrl}
+                    href={fileHref(existingPdf.pdfUrl)}
                     target="_blank"
                     rel="noreferrer"
                     className="inline-flex items-center gap-1 rounded-full border border-emerald-400/30 px-3 py-1 text-xs text-emerald-300 transition hover:bg-emerald-400/10"

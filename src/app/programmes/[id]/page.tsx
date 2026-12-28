@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 
 import { getProgramPageData } from "@/lib/data";
 import type { DifficultyValue, ProgramLevelValue } from "@/lib/domain";
-import { difficultyLabels, formatDate, formatDuration, getMonthUnlockDate, programLevelLabels } from "@/lib/utils";
+import { difficultyLabels, fileHref, formatDate, formatDuration, getMonthUnlockDate, programLevelLabels } from "@/lib/utils";
 
 const difficultyColors: Record<DifficultyValue, string> = {
   DEBUTANT: "border-[#b7d94a]/45 bg-[#f2facf] text-[#6e8d18]",
@@ -227,7 +227,7 @@ export default async function ProgrammeDetailPage({ params }: { params: Promise<
                       return (
                         <a
                           key={pdf.id}
-                          href={pdf.pdfUrl}
+                          href={fileHref(pdf.pdfUrl)}
                           target="_blank"
                           rel="noopener noreferrer"
                           className={`group flex items-center gap-3 rounded-[14px] border border-black/8 bg-[#f8f8f5] p-4 transition hover:${accentSoftBorderClass} hover:bg-[#f3f9d9]`}
@@ -293,7 +293,7 @@ export default async function ProgrammeDetailPage({ params }: { params: Promise<
               <SectionLabel>Programme PDF</SectionLabel>
               {canAccess ? (
               <a
-                href={program.pdfUrl}
+                href={fileHref(program.pdfUrl)}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="app-button-accent inline-flex items-center gap-2 px-5 py-3 text-xs font-bold uppercase tracking-[0.14em]"

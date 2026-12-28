@@ -8,7 +8,7 @@ import { cancelSubscriptionAction, cancelPendingCoachSwitchAction, deleteOwnAcco
 import { PLATFORM_MONTHLY_PRICE } from "@/lib/domain";
 import { MonthlyProgramSelector } from "@/components/monthly-program-selector";
 import type { DifficultyValue } from "@/lib/domain";
-import { difficultyLabels, formatDate, formatDuration, formatPrice } from "@/lib/utils";
+import { difficultyLabels, fileHref, formatDate, formatDuration, formatPrice } from "@/lib/utils";
 import { initialActionState } from "@/lib/validations";
 
 /* ─────────────────── types ─────────────────── */
@@ -446,7 +446,7 @@ function EbookPanel({ data }: { data: DashboardData }) {
             <p className="mt-4 text-xs uppercase tracking-[0.16em] text-white/35">Choisi le {formatDate(data.ebook.chosenAt)}</p>
           ) : null}
           <a
-            href={data.ebook.fileUrl}
+            href={fileHref(data.ebook.fileUrl)}
             target="_blank"
             rel="noreferrer"
             className="mt-5 inline-flex rounded-full bg-[var(--accent)] px-5 py-3 text-xs font-black uppercase tracking-[0.14em] text-[var(--accent-foreground)] transition hover:opacity-90"

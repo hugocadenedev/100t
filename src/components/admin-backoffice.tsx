@@ -22,7 +22,7 @@ import {
   adminUpdateUserRoleAction,
 } from "@/lib/actions";
 import { EQUIPMENT_OPTIONS, PLATFORM_MONTHLY_PRICE, Role } from "@/lib/domain";
-import { formatDate, formatPrice, programLevelLabels } from "@/lib/utils";
+import { fileHref, formatDate, formatPrice, programLevelLabels } from "@/lib/utils";
 
 /* ─────────────────────────── types ─────────────────────────── */
 
@@ -376,7 +376,7 @@ function ApplicationsPanel({ data }: { data: AdminData }) {
                         : "Non renseignés"}
                     </p>
                     {coach.diplomaFileUrl ? (
-                      <a href={coach.diplomaFileUrl} target="_blank" rel="noreferrer" className="mt-2 inline-block text-xs font-bold uppercase tracking-wider text-[var(--accent)] hover:underline">
+                      <a href={fileHref(coach.diplomaFileUrl)} target="_blank" rel="noreferrer" className="mt-2 inline-block text-xs font-bold uppercase tracking-wider text-[var(--accent)] hover:underline">
                         Ouvrir le justificatif
                       </a>
                     ) : <p className="mt-2 text-xs text-slate-500">Aucun justificatif joint</p>}
@@ -593,7 +593,7 @@ function SubmissionsPanel({ data }: { data: AdminData }) {
                       <div key={pdf.id} className="flex items-center gap-3 rounded-[14px] border border-white/8 bg-white/[0.02] px-4 py-2">
                         <span className="text-base">📄</span>
                         <span className="flex-1 text-xs font-medium text-white/70">Mois {pdf.monthNumber}</span>
-                        <a href={pdf.pdfUrl} target="_blank" rel="noreferrer" className="rounded-full bg-[var(--accent)] px-3 py-1 text-[10px] font-black uppercase text-black transition hover:opacity-90">Ouvrir</a>
+                        <a href={fileHref(pdf.pdfUrl)} target="_blank" rel="noreferrer" className="rounded-full bg-[var(--accent)] px-3 py-1 text-[10px] font-black uppercase text-black transition hover:opacity-90">Ouvrir</a>
                       </div>
                     ))}
                   </div>
@@ -646,7 +646,7 @@ function SubmissionsPanel({ data }: { data: AdminData }) {
                 {sub.pdfs.length > 0 && (
                   <div className="mt-2 flex flex-wrap gap-2">
                     {sub.pdfs.map((pdf) => (
-                      <a key={pdf.id} href={pdf.pdfUrl} target="_blank" rel="noreferrer" className="text-xs text-[var(--accent)] hover:underline">📄 Mois {pdf.monthNumber}</a>
+                      <a key={pdf.id} href={fileHref(pdf.pdfUrl)} target="_blank" rel="noreferrer" className="text-xs text-[var(--accent)] hover:underline">📄 Mois {pdf.monthNumber}</a>
                     ))}
                   </div>
                 )}
@@ -706,7 +706,7 @@ function ProgramsPanel({ data }: { data: AdminData }) {
                 Ouvrir
               </Link>
               {program.pdfUrl && (
-                <Link href={program.pdfUrl} target="_blank" className="app-button-ghost px-4 py-2 text-center text-[10px] font-black uppercase tracking-widest text-slate-100 transition hover:border-[var(--accent)] hover:text-[var(--accent)]">
+                <Link href={fileHref(program.pdfUrl)} target="_blank" className="app-button-ghost px-4 py-2 text-center text-[10px] font-black uppercase tracking-widest text-slate-100 transition hover:border-[var(--accent)] hover:text-[var(--accent)]">
                   PDF
                 </Link>
               )}
@@ -974,7 +974,7 @@ function NutritionEbooksPanel({ data }: { data: AdminData }) {
                     <span>Màj {formatDate(ebook.updatedAt)}</span>
                   </div>
                 </div>
-                <a href={ebook.fileUrl} target="_blank" rel="noreferrer" className="app-button-ghost px-4 py-2 text-[10px] font-black uppercase tracking-widest text-slate-100 transition hover:border-[var(--accent)] hover:text-[var(--accent)]">
+                <a href={fileHref(ebook.fileUrl)} target="_blank" rel="noreferrer" className="app-button-ghost px-4 py-2 text-[10px] font-black uppercase tracking-widest text-slate-100 transition hover:border-[var(--accent)] hover:text-[var(--accent)]">
                   Ouvrir le PDF
                 </a>
               </div>
