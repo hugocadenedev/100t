@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import type Stripe from "stripe";
 
+import { attributeOpenPaymentsToCoach, recordInvoicePayment } from "@/lib/payments";
 import { prisma } from "@/lib/prisma";
 import { stripe } from "@/lib/stripe";
 
@@ -107,6 +108,11 @@ async function handleCheckoutCompleted(session: Stripe.Checkout.Session) {
       ...(commitmentEndDate ? { commitmentEndDate } : {}),
     },
   });
+
+  // Le premier paiement a pu être enregistré avant cet événement : il revient au coach choisi au paiement.
+  if (coachId) {
+    await attributeOpenPaymentsToCoach(userId, coachId);
+  }
 }
 
 async function handleSubscriptionUpdated(subscription: Stripe.Subscription) {
@@ -125,29 +131,31 @@ async function handleSubscriptionUpdated(subscription: Stripe.Subscription) {
   });
 }
 
-// Apply pending coach switch when a subscription invoice is paid (renewal)
+// Facture payée : applique le changement de coach programmé (renouvellement), puis enregistre
+// la vente, attribuée au coach de la période qui commence.
 async function handleInvoicePaid(invoice: Stripe.Invoice) {
   const subRef = invoice.parent?.subscription_details?.subscription;
   const stripeSubscriptionId =
     typeof subRef === "string" ? subRef : (subRef as Stripe.Subscription | null)?.id ?? null;
 
-  if (!stripeSubscriptionId) return;
+  if (stripeSubscriptionId) {
+    const sub = await prisma.subscription.findFirst({
+      where: { stripeSubscriptionId },
+      select: { id: true, pendingCoachId: true },
+    });
 
-  const sub = await prisma.subscription.findFirst({
-    where: { stripeSubscriptionId },
-    select: { id: true, pendingCoachId: true },
-  });
+    if (sub?.pendingCoachId) {
+      await prisma.subscription.update({
+        where: { id: sub.id },
+        data: {
+          coachId: sub.pendingCoachId,
+          pendingCoachId: null,
+        },
+      });
+    }
+  }
 
-  if (!sub || !sub.pendingCoachId) return;
-
-  // Apply the scheduled coach switch
-  await prisma.subscription.update({
-    where: { id: sub.id },
-    data: {
-      coachId: sub.pendingCoachId,
-      pendingCoachId: null,
-    },
-  });
+  await recordInvoicePayment(invoice);
 }
 
 async function handleSubscriptionDeleted(subscription: Stripe.Subscription) {

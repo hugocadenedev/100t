@@ -57,6 +57,7 @@ model User {
   resetTokens           PasswordResetToken[]
   viewedPrograms        ViewedProgram[]
   monthlySelections     MonthlyProgramSelection[]
+  payments              Payment[]
   nutritionEbookId      String?
   nutritionEbookChosenAt DateTime?
   nutritionEbook        NutritionEbook?           @relation(fields: [nutritionEbookId], references: [id], onDelete: SetNull)
@@ -135,6 +136,7 @@ model CoachProfile {
   subscriptions        Subscription[]         @relation("CoachSubscriptions")
   pendingSubscriptions Subscription[]         @relation("PendingCoachSubscriptions")
   programSubmissions   ProgramSubmission[]
+  payments             Payment[]
 }
 
 model Program {
@@ -281,4 +283,28 @@ model SubmissionPdf {
   submission   ProgramSubmission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
 
   @@unique([submissionId, monthNumber])
+}
+
+// Un paiement Stripe encaissé (facture payée), attribué au coach suivi par l'abonné
+// pendant la période payée. Sert aux statistiques de ventes par coach du back-office.
+model Payment {
+  id                   String        @id @default(cuid())
+  stripeInvoiceId      String        @unique
+  stripeSubscriptionId String?
+  userId               String?
+  coachId              String?
+  coachName            String?       // nom du coach au moment de l'attribution (conservé si le coach est supprimé)
+  plan                 String?
+  amountPaid           Int           // en centimes, montant réellement payé (TTC, après code promo)
+  currency             String        @default("eur")
+  periodStart          DateTime?
+  periodEnd            DateTime?
+  paidAt               DateTime
+  source               String        @default("webhook") // webhook | import
+  createdAt            DateTime      @default(now())
+  user                 User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
+  coach                CoachProfile? @relation(fields: [coachId], references: [id], onDelete: SetNull)
+
+  @@index([coachId, paidAt])
+  @@index([stripeSubscriptionId])
 }

@@ -15,6 +15,7 @@ import {
   adminDeleteSubscriptionAction,
   adminSaveNutritionEbookAction,
   adminSavePromoCodeAction,
+  adminSyncStripePaymentsAction,
   adminDeleteUserAction,
   adminReviewCoachApplicationAction,
   adminReviewProgramSubmissionAction,
@@ -26,7 +27,25 @@ import { fileHref, formatDate, formatPrice, programLevelLabels } from "@/lib/uti
 
 /* ─────────────────────────── types ─────────────────────────── */
 
+type CoachSalesRow = {
+  coachId: string | null;
+  slug: string | null;
+  displayName: string;
+  currentMonth: number;
+  previousMonth: number;
+  total: number;
+  paymentsCount: number;
+  activeSubscribers: number;
+};
+
 type AdminData = {
+  coachSales: {
+    rows: CoachSalesRow[];
+    totals: { currentMonth: number; previousMonth: number; total: number; paymentsCount: number };
+    currentPeriod: { month: number; year: number };
+    previousPeriod: { month: number; year: number };
+    lastRecordedAt: Date | null;
+  };
   metrics: {
     totalUsers: number;
     totalSubscribers: number;
@@ -168,11 +187,12 @@ const ICONS = {
   categories:    "M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 0 1 0 2.828l-7 7a2 2 0 0 1-2.828 0l-7-7A2 2 0 0 1 3 12V7a4 4 0 0 1 4-4z",
   ebooks:        "M5 4.5A2.5 2.5 0 0 1 7.5 2H20v18H7.5A2.5 2.5 0 0 0 5 22.5m0-18v18m0-18H18",
   promos:        "M20 12 12 20 4 12l8-8 8 8zM9 9h.01M15 15h.01M8 16l8-8",
+  sales:         "M3 3v18h18M7 15l4-4 3 3 5-6",
 };
 
 /* ─────────────────────────── nav items ─────────────────────────── */
 
-type TabId = "dashboard" | "applications" | "users" | "coaches" | "categories" | "submissions" | "programs" | "subscriptions" | "ebooks" | "promos" | "import";
+type TabId = "dashboard" | "sales" | "applications" | "users" | "coaches" | "categories" | "submissions" | "programs" | "subscriptions" | "ebooks" | "promos" | "import";
 
 interface NavItem {
   id: TabId;
@@ -186,6 +206,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: "applications",  label: "Candidatures",    icon: "applications", badge: (d) => d.metrics.pendingCoachApplications },
   { id: "users",         label: "Utilisateurs",    icon: "users" },
   { id: "coaches",       label: "Top coachs",      icon: "coaches" },
+  { id: "sales",         label: "Ventes par coach", icon: "sales" },
   { id: "submissions",   label: "Dépôts",          icon: "submissions", badge: (d) => d.programSubmissions.filter((s) => s.status === "PENDING").length },
   { id: "programs",      label: "Programmes",      icon: "programs" },
   { id: "categories",    label: "Catégories",      icon: "categories" },
@@ -526,6 +547,110 @@ function CoachesPanel({ data }: { data: AdminData }) {
             </div>
           </div>
         ))}
+      </div>
+    </div>
+  );
+}
+
+/* ─────────────────────────── ventes par coach ─────────────────────────── */
+
+const MONTH_NAMES = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
+
+function formatCents(cents: number) {
+  return new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" }).format(cents / 100);
+}
+
+function CoachSalesPanel({ data }: { data: AdminData }) {
+  const { rows, totals, currentPeriod, previousPeriod } = data.coachSales;
+  const [syncState, setSyncState] = useState<{ status: string; message?: string } | null>(null);
+  const [isSyncing, setIsSyncing] = useState(false);
+  const currentLabel = `${MONTH_NAMES[currentPeriod.month - 1]} ${currentPeriod.year}`;
+  const previousLabel = `${MONTH_NAMES[previousPeriod.month - 1]} ${previousPeriod.year}`;
+
+  async function sync() {
+    setIsSyncing(true);
+    setSyncState(null);
+    try {
+      setSyncState(await adminSyncStripePaymentsAction());
+    } finally {
+      setIsSyncing(false);
+    }
+  }
+
+  return (
+    <div>
+      <SectionTitle
+        eyebrow="Ventes"
+        title="Ventes par coach"
+        subtitle="Montants réellement encaissés par Stripe (TTC, après code promo). Chaque paiement revient au coach suivi par l'abonné pendant la période payée."
+      />
+
+      <div className="mb-5 grid gap-3 sm:grid-cols-3">
+        {[
+          { label: `Ce mois (${currentLabel})`, value: totals.currentMonth },
+          { label: `Mois précédent (${previousLabel})`, value: totals.previousMonth },
+          { label: `Total (${totals.paymentsCount} paiement${totals.paymentsCount > 1 ? "s" : ""})`, value: totals.total },
+        ].map((card) => (
+          <div key={card.label} className="rounded-[20px] border border-white/5 bg-white/[0.01] p-4">
+            <div className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-500">{card.label}</div>
+            <div className="mt-2 font-mono text-2xl font-black text-[var(--accent)]">{formatCents(card.value)}</div>
+          </div>
+        ))}
+      </div>
+
+      <div className="overflow-x-auto rounded-[20px] border border-white/5 bg-white/[0.01]">
+        <table className="w-full min-w-[640px] text-left text-sm">
+          <thead>
+            <tr className="border-b border-white/5 text-[10px] uppercase tracking-[0.16em] text-slate-500">
+              <th className="px-4 py-3 font-bold">Coach</th>
+              <th className="px-4 py-3 text-right font-bold">Ce mois</th>
+              <th className="px-4 py-3 text-right font-bold">Mois précédent</th>
+              <th className="px-4 py-3 text-right font-bold">Total</th>
+              <th className="px-4 py-3 text-right font-bold">Paiements</th>
+              <th className="px-4 py-3 text-right font-bold">Abonnés actifs</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={row.coachId ?? row.displayName} className="border-b border-white/[0.03] last:border-0">
+                <td className="px-4 py-3">
+                  {row.slug ? (
+                    <Link href={`/coach/${row.slug}`} className="font-semibold text-white hover:text-[var(--accent)]">
+                      {row.displayName}
+                    </Link>
+                  ) : (
+                    <span className="font-semibold text-slate-400">{row.displayName}</span>
+                  )}
+                </td>
+                <td className="px-4 py-3 text-right font-mono text-white">{formatCents(row.currentMonth)}</td>
+                <td className="px-4 py-3 text-right font-mono text-slate-300">{formatCents(row.previousMonth)}</td>
+                <td className="px-4 py-3 text-right font-mono font-bold text-[var(--accent)]">{formatCents(row.total)}</td>
+                <td className="px-4 py-3 text-right font-mono text-slate-300">{row.paymentsCount}</td>
+                <td className="px-4 py-3 text-right font-mono text-slate-300">{row.activeSubscribers}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      <div className="mt-5 rounded-[20px] border border-white/5 bg-white/[0.01] p-4">
+        <p className="text-xs leading-6 text-slate-400">
+          Les nouveaux paiements s&apos;enregistrent automatiquement. Pour récupérer les paiements passés (ou un paiement manqué),
+          synchronise avec Stripe : un paiement importé revient au coach actuel de l&apos;abonné. Les remboursements ne sont pas déduits.
+        </p>
+        <div className="mt-3 flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            onClick={sync}
+            disabled={isSyncing}
+            className="app-button-accent px-4 py-2 text-[10px] font-black uppercase tracking-widest disabled:opacity-60"
+          >
+            {isSyncing ? "Synchronisation…" : "Synchroniser avec Stripe"}
+          </button>
+          {syncState?.message ? (
+            <span className={`text-xs ${syncState.status === "error" ? "text-red-400" : "text-[var(--accent)]"}`}>{syncState.message}</span>
+          ) : null}
+        </div>
       </div>
     </div>
   );
@@ -1176,6 +1301,7 @@ export function AdminBackoffice({ data }: { data: AdminData }) {
           {activeTab === "applications"  && <ApplicationsPanel data={data} />}
           {activeTab === "users"         && <UsersPanel data={data} />}
           {activeTab === "coaches"       && <CoachesPanel data={data} />}
+          {activeTab === "sales"         && <CoachSalesPanel data={data} />}
           {activeTab === "categories"    && <CategoriesPanel data={data} />}
           {activeTab === "submissions"   && <SubmissionsPanel data={data} />}
           {activeTab === "programs"      && <ProgramsPanel data={data} />}

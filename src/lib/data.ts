@@ -846,6 +846,85 @@ export async function getCoachStudioData(userId: string) {
   };
 }
 
+export type CoachSalesRow = {
+  coachId: string | null;
+  slug: string | null;
+  displayName: string;
+  /** Montants en centimes, réellement encaissés (TTC, après code promo) */
+  currentMonth: number;
+  previousMonth: number;
+  total: number;
+  paymentsCount: number;
+  activeSubscribers: number;
+};
+
+/** Ventes encaissées par coach : mois en cours, mois précédent (heure de Paris) et depuis le début. */
+async function getCoachSales(coaches: { id: string; slug: string; displayName: string }[]) {
+  const [payments, activeByCoach, lastImport] = await Promise.all([
+    prisma.payment.findMany({ select: { coachId: true, coachName: true, amountPaid: true, paidAt: true } }),
+    prisma.subscription.groupBy({
+      by: ["coachId"],
+      where: { coachId: { not: null }, currentPeriodEnd: { gt: new Date() } },
+      _count: { _all: true },
+    }),
+    prisma.payment.findFirst({ orderBy: { createdAt: "desc" }, select: { createdAt: true } }),
+  ]);
+
+  const current = getSelectionPeriod();
+  const previous = current.month === 1 ? { month: 12, year: current.year - 1 } : { month: current.month - 1, year: current.year };
+
+  const rows = new Map<string, CoachSalesRow>();
+  const rowFor = (key: string, init: () => CoachSalesRow) => {
+    let row = rows.get(key);
+    if (!row) {
+      row = init();
+      rows.set(key, row);
+    }
+    return row;
+  };
+  const emptyRow = (coachId: string | null, slug: string | null, displayName: string): CoachSalesRow => ({
+    coachId, slug, displayName, currentMonth: 0, previousMonth: 0, total: 0, paymentsCount: 0, activeSubscribers: 0,
+  });
+
+  for (const coach of coaches) {
+    rowFor(coach.id, () => emptyRow(coach.id, coach.slug, coach.displayName));
+  }
+
+  for (const payment of payments) {
+    const row = payment.coachId
+      ? rowFor(payment.coachId, () => emptyRow(payment.coachId, null, payment.coachName ?? "Coach supprimé"))
+      : payment.coachName
+        ? rowFor(`deleted:${payment.coachName}`, () => emptyRow(null, null, `${payment.coachName} (supprimé)`))
+        : rowFor("none", () => emptyRow(null, null, "Sans coach choisi"));
+
+    const period = getSelectionPeriod(payment.paidAt);
+    row.total += payment.amountPaid;
+    row.paymentsCount += 1;
+    if (period.month === current.month && period.year === current.year) row.currentMonth += payment.amountPaid;
+    if (period.month === previous.month && period.year === previous.year) row.previousMonth += payment.amountPaid;
+  }
+
+  for (const group of activeByCoach) {
+    const row = group.coachId ? rows.get(group.coachId) : null;
+    if (row) row.activeSubscribers = group._count._all;
+  }
+
+  const list = [...rows.values()].sort((a, b) => b.total - a.total || b.currentMonth - a.currentMonth || a.displayName.localeCompare(b.displayName, "fr"));
+
+  return {
+    rows: list,
+    totals: {
+      currentMonth: list.reduce((sum, row) => sum + row.currentMonth, 0),
+      previousMonth: list.reduce((sum, row) => sum + row.previousMonth, 0),
+      total: list.reduce((sum, row) => sum + row.total, 0),
+      paymentsCount: list.reduce((sum, row) => sum + row.paymentsCount, 0),
+    },
+    currentPeriod: current,
+    previousPeriod: previous,
+    lastRecordedAt: lastImport?.createdAt ?? null,
+  };
+}
+
 export async function getAdminDashboardData() {
   const availableNutritionFiles = await ensureNutritionEbooksSeeded();
 
@@ -1001,7 +1080,16 @@ export async function getAdminDashboardData() {
     prisma.promoCode.findMany({ orderBy: { createdAt: "desc" } }),
   ]);
 
+  const coachSales = await getCoachSales(
+    coachOptions.map((coach: (typeof coachOptions)[number]) => ({
+      id: coach.id,
+      slug: coach.slug,
+      displayName: fullName(coach.user.firstName, coach.user.lastName),
+    })),
+  );
+
   return {
+    coachSales,
     metrics: {
       totalUsers,
       totalSubscribers,

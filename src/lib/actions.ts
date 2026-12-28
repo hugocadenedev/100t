@@ -39,6 +39,7 @@ import {
 } from "@/lib/validations";
 import { getSelectionPeriod, pickPublishedSubmission, slugify } from "@/lib/utils";
 import { deleteUpload, duplicateUpload, isPdfBuffer, saveUpload } from "@/lib/storage";
+import { attributeOpenPaymentsToCoach, importStripePayments } from "@/lib/payments";
 import { stripe } from "@/lib/stripe";
 import { getNutritionEbooks } from "@/lib/data";
 
@@ -785,6 +786,9 @@ export async function subscribeToCoachAction(coachId: string): Promise<ActionSta
         data: { coachId, pendingCoachId: null },
       });
 
+      // Le paiement de la période en cours revient au coach qu'il vient de choisir.
+      await attributeOpenPaymentsToCoach(user.id, coachId);
+
       revalidatePath(`/coach/${coach.slug}`);
       revalidatePath("/tableau-de-bord");
 
@@ -1137,6 +1141,22 @@ export async function adminSaveNutritionEbookAction(_: ActionState, formData: Fo
     return {
       status: "success",
       message: ebookId ? "Ebook nutritionnel mis à jour." : "Ebook nutritionnel ajouté.",
+    };
+  } catch (error) {
+    return { status: "error", message: messageFromError(error) };
+  }
+}
+
+export async function adminSyncStripePaymentsAction(): Promise<ActionState> {
+  try {
+    await requireAdminUser();
+    const { imported, scanned } = await importStripePayments();
+    revalidatePath("/admin");
+    return {
+      status: "success",
+      message: imported
+        ? `${imported} paiement${imported > 1 ? "s" : ""} importé${imported > 1 ? "s" : ""} depuis Stripe (${scanned} facture${scanned > 1 ? "s" : ""} payée${scanned > 1 ? "s" : ""} vérifiée${scanned > 1 ? "s" : ""}).`
+        : `Tout est à jour : ${scanned} facture${scanned > 1 ? "s" : ""} payée${scanned > 1 ? "s" : ""} vérifiée${scanned > 1 ? "s" : ""}.`,
     };
   } catch (error) {
     return { status: "error", message: messageFromError(error) };
