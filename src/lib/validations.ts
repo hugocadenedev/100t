@@ -29,7 +29,7 @@ export const registerSchema = z
     specialities: z.string().trim().optional(),
     diplomas: z.string().trim().optional(),
     diplomaFileUrl: z.string().trim().refine(
-      (v) => !v || v.startsWith("/uploads/diplomas/"),
+      (v) => !v || /^\/uploads\/diplomas\/[A-Za-z0-9_-]+\.(pdf|jpg|png|webp)$/.test(v),
       "URL de diplôme invalide.",
     ).optional(),
     skills: z.string().trim().optional(),
@@ -209,7 +209,15 @@ export const programSubmissionSchema = z.object({
   submissionId: z.string().optional(),
   title: z.string().trim().min(3, "Le titre du programme est requis."),
   description: z.string().trim().min(20, "La description doit contenir au moins 20 caractères."),
-  coverImageUrl: z.string().trim().url("URL d'image invalide.").or(z.literal("")).optional(),
+  // Une image déjà déposée sur 100T, ou une image externe en https : jamais un autre chemin du serveur.
+  coverImageUrl: z
+    .string()
+    .trim()
+    .refine(
+      (v) => v === "" || /^\/uploads\/covers\/[A-Za-z0-9_-]+\.(webp|jpg|jpeg|png)$/.test(v) || /^https:\/\/\S+$/i.test(v),
+      "URL d'image invalide.",
+    )
+    .optional(),
   level: z.enum(programLevelValues, { error: "Sélectionne un niveau." }),
   durationMonths: z.coerce.number().int().min(1, "La durée doit être d'au moins 1 mois.").max(24, "La durée ne peut pas dépasser 24 mois."),
   sessionsPerWeek: z.string().trim().min(1, "Le nombre de séances par semaine est requis."),

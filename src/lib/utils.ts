@@ -109,6 +109,21 @@ export function getMonthUnlockDate(startedAt: Date, monthNumber: number): Date {
   return d;
 }
 
+/**
+ * Mois et année de sélection en cours, à l'heure de Paris : le même mois partout
+ * (serveur en UTC ou non), sans dépendre de l'horloge du navigateur.
+ */
+export function getSelectionPeriod(now: Date = new Date()): { month: number; year: number } {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Europe/Paris",
+    year: "numeric",
+    month: "numeric",
+  }).formatToParts(now);
+  const month = Number(parts.find((part) => part.type === "month")?.value);
+  const year = Number(parts.find((part) => part.type === "year")?.value);
+  return { month, year };
+}
+
 type SubmissionVersion = {
   status: string;
   reviewedAt: Date | null;

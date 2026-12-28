@@ -12,11 +12,14 @@ import { PrismaClient } from "@prisma/client";
 
 const prisma = new PrismaClient();
 const PUBLIC_DIR = path.join(process.cwd(), "public");
+// Fichiers privés (PDF, ebooks, diplômes) : rangés hors de public/, voir src/lib/storage.ts
+const STORAGE_DIR = path.join(process.cwd(), "storage");
 
 function fileExists(publicUrl: string | null | undefined) {
   if (!publicUrl) return true; // pas de fichier référencé, rien à vérifier
+  if (/^https?:\/\//i.test(publicUrl)) return true; // image externe
   const relative = publicUrl.replace(/^\//, "");
-  return existsSync(path.join(PUBLIC_DIR, relative));
+  return existsSync(path.join(PUBLIC_DIR, relative)) || existsSync(path.join(STORAGE_DIR, relative));
 }
 
 async function main() {

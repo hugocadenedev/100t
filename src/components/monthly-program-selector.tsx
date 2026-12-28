@@ -104,7 +104,7 @@ export function MonthlyProgramSelector({
 
     setSelectionError(null);
     startTransition(async () => {
-      const result = await selectMonthlyProgramAction(programId, month, year);
+      const result = await selectMonthlyProgramAction(programId);
       if (result.status === "error") {
         setSelectionError(result.message ?? "La sélection a échoué. Réessaie.");
       }
@@ -182,7 +182,9 @@ export function MonthlyProgramSelector({
       {availablePrograms.length > 0 ? (
         <div>
           <p className="mb-3 text-sm text-white/58">
-            {remainingSelections > 0
+            {!isCurrentMonth
+              ? "Historique : la sélection se fait uniquement pour le mois en cours."
+              : remainingSelections > 0
               ? currentSelections.length > 0
                 ? "Sélectionner un autre programme pour ce mois :"
                 : "Choisir un programme pour ce mois :"
@@ -191,7 +193,8 @@ export function MonthlyProgramSelector({
           <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
             {availablePrograms.map((program) => {
               const isSelected = currentSelections.some((selection) => selection.program.id === program.id);
-              const isDisabled = isPending || isSelected || remainingSelections === 0;
+              // Les flèches servent à consulter l'historique : on ne sélectionne que pour le mois en cours.
+              const isDisabled = isPending || isSelected || remainingSelections === 0 || !isCurrentMonth;
               return (
                 <button
                   key={program.id}

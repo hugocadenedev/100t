@@ -61,7 +61,8 @@ export default async function ProgrammeDetailPage({ params }: { params: Promise<
 
   const equipment = parseEquipment(program.submissionMeta?.equipment);
   const hasPdfs = program.monthlyPdfs.length > 0;
-  const totalSessions = program.workoutSessions.length;
+  // Nombre total affiché à tous ; le détail des séances n'est chargé qu'avec un accès.
+  const totalSessions = program._count.workoutSessions;
   const totalProgramMonths = program.submissionMeta?.durationMonths ?? program.monthlyPdfs.length;
   const monthlyPdfByMonth = new Map(program.monthlyPdfs.map((pdf) => [pdf.monthNumber, pdf]));
   const monthlySlots = Array.from({ length: Math.max(totalProgramMonths, program.monthlyPdfs.length) }, (_, index) => {
@@ -311,8 +312,26 @@ export default async function ProgrammeDetailPage({ params }: { params: Promise<
             </div>
           )}
 
+          {/* Sessions — locked preview without access */}
+          {totalSessions > 0 && !canAccess && (
+            <div className="rounded-[22px] border border-black/8 bg-white p-6 shadow-[0_18px_40px_rgba(0,0,0,0.06)]">
+              <SectionLabel>
+                Séances du programme{" "}
+                <span className="ml-1 font-mono text-white/25">({totalSessions})</span>
+              </SectionLabel>
+              <div className="rounded-[14px] border border-black/8 bg-[#f8f8f5] p-5 text-center">
+                <p className="text-xs text-black/50">
+                  🔒 Le détail des {totalSessions} séance{totalSessions > 1 ? "s" : ""} est réservé aux abonnés qui ont sélectionné ce programme.
+                </p>
+                <Link href={subscribeHref} className={`mt-3 inline-block text-xs font-semibold ${accentTextClass} hover:underline`}>
+                  S&apos;abonner pour y accéder →
+                </Link>
+              </div>
+            </div>
+          )}
+
           {/* Sessions */}
-          {totalSessions > 0 && (
+          {totalSessions > 0 && canAccess && (
             <div className="space-y-3">
               <SectionLabel>
                 Séances du programme{" "}

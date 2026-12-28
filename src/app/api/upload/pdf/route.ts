@@ -1,16 +1,11 @@
-import { randomUUID } from "node:crypto";
-import { mkdir, unlink, writeFile } from "node:fs/promises";
-import path from "node:path";
-
 import { revalidatePath } from "next/cache";
 import { NextRequest, NextResponse } from "next/server";
 
 import { getCurrentUser } from "@/lib/auth";
 import { CoachApplicationStatus, Role } from "@/lib/domain";
 import { prisma } from "@/lib/prisma";
+import { deleteUpload, isPdfBuffer, saveUpload } from "@/lib/storage";
 
-const PDF_DIRECTORY = path.join(process.cwd(), "public", "uploads", "pdfs");
-const PDF_PUBLIC_PREFIX = "/uploads/pdfs";
 const MAX_PDF_BYTES = 190 * 1024 * 1024; // 190 MB
 
 export async function POST(request: NextRequest) {
@@ -61,13 +56,12 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  // Save file
-  await mkdir(PDF_DIRECTORY, { recursive: true });
-  const storedFileName = `${Date.now()}-${randomUUID()}.pdf`;
-  const absolutePath = path.join(PDF_DIRECTORY, storedFileName);
+  // Save file (stockage privé : servi uniquement aux personnes qui ont accès au programme)
   const buffer = Buffer.from(await file.arrayBuffer());
-  await writeFile(absolutePath, buffer);
-  const pdfUrl = `${PDF_PUBLIC_PREFIX}/${storedFileName}`;
+  if (!isPdfBuffer(buffer)) {
+    return NextResponse.json({ error: "Le fichier n'est pas un PDF valide." }, { status: 400 });
+  }
+  const { url: pdfUrl } = await saveUpload("pdfs", buffer, "pdf");
 
   const previousPdf = await prisma.submissionPdf.findUnique({
     where: { submissionId_monthNumber: { submissionId, monthNumber } },
@@ -82,10 +76,7 @@ export async function POST(request: NextRequest) {
   });
 
   if (previousPdf && previousPdf.pdfUrl !== pdfUrl) {
-    const previousPath = path.join(process.cwd(), "public", previousPdf.pdfUrl.replace(/^\//, ""));
-    try {
-      await unlink(previousPath);
-    } catch { /* ignore if file already gone */ }
+    await deleteUpload(previousPdf.pdfUrl, ["pdfs"]).catch(() => undefined);
   }
 
   // Si le programme est approuvé mais qu'il manque encore des PDFs, le repasser en validation

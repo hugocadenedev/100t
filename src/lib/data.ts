@@ -8,12 +8,16 @@ import { NUTRITION_EBOOK_METADATA } from "@/lib/nutrition-ebooks";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
 import { stripe } from "@/lib/stripe";
-import { fullName, getUnlockedMonths, pickPublishedSubmission } from "@/lib/utils";
+import { uploadDirectory } from "@/lib/storage";
+import { fullName, getSelectionPeriod, getUnlockedMonths, pickPublishedSubmission } from "@/lib/utils";
 
 // Dossier dédié des PDF d'ebooks nutrition, distinct de "uploads/pdfs" (PDF de programmes coach) :
 // un dossier partagé faisait que chaque PDF déposé par un coach était auto-enregistré comme ebook.
 const NUTRITION_EBOOKS_PUBLIC_DIR = "/uploads/nutrition-ebooks";
-const NUTRITION_EBOOKS_ABSOLUTE_DIR = path.join(process.cwd(), "public", "uploads", "nutrition-ebooks");
+const NUTRITION_EBOOKS_DIRECTORIES = [
+  uploadDirectory("nutrition-ebooks"),
+  path.join(process.cwd(), "public", "uploads", "nutrition-ebooks"),
+];
 
 // Safety net for missed/delayed Stripe webhooks: if the user paid (Stripe has an active
 // subscription for them) but our local Subscription row is missing or stale, pull the
@@ -98,16 +102,21 @@ async function reconcileSubscriptionFromStripe(userId: string) {
 }
 
 async function listNutritionPdfFiles() {
-  try {
-    const files = await readdir(NUTRITION_EBOOKS_ABSOLUTE_DIR, { withFileTypes: true });
+  // Stockage privé, plus l'ancien dossier public tant que la migration n'a pas tourné.
+  const names = new Set<string>();
 
-    return files
-      .filter((entry) => entry.isFile() && entry.name.toLowerCase().endsWith(".pdf"))
-      .map((entry) => entry.name)
-      .sort((left, right) => left.localeCompare(right, "fr"));
-  } catch {
-    return [];
+  for (const directory of NUTRITION_EBOOKS_DIRECTORIES) {
+    try {
+      const files = await readdir(directory, { withFileTypes: true });
+      for (const entry of files) {
+        if (entry.isFile() && entry.name.toLowerCase().endsWith(".pdf")) names.add(entry.name);
+      }
+    } catch {
+      // dossier absent
+    }
   }
+
+  return [...names].sort((left, right) => left.localeCompare(right, "fr"));
 }
 
 async function ensureNutritionEbooksSeeded() {
@@ -371,9 +380,7 @@ export async function getCoachPageData(slug: string) {
   const hasFullAccess = Boolean(user?.role === "ADMIN" || isOwner);
 
   // Current month selections for the user (to show which programs are already selected)
-  const now = new Date();
-  const currentMonth = now.getMonth() + 1;
-  const currentYear = now.getFullYear();
+  const { month: currentMonth, year: currentYear } = getSelectionPeriod();
   const monthlySelections = user
     ? await prisma.monthlyProgramSelection.findMany({
         where: { userId: user.id, month: currentMonth, year: currentYear },
@@ -459,18 +466,25 @@ export async function getCoachPageData(slug: string) {
   };
 }
 
-export async function getProgramPageData(programId: string) {
-  const user = await getCurrentUser();
+type CurrentUser = Awaited<ReturnType<typeof getCurrentUser>>;
+
+/**
+ * Droits d'un utilisateur sur un programme, partagés par la page programme et la route
+ * qui sert les PDF : null si le programme n'existe pas ou n'est pas visible pour lui.
+ */
+export async function getProgramAccess(user: CurrentUser, programId: string) {
   const program = await prisma.program.findUnique({
     where: { id: programId },
     select: {
       id: true,
       coachId: true,
+      isPublished: true,
       coach: {
         select: {
           id: true,
           slug: true,
           userId: true,
+          approvalStatus: true,
         },
       },
     },
@@ -481,6 +495,12 @@ export async function getProgramPageData(programId: string) {
   }
 
   const isOwner = user?.coachProfile?.id === program.coachId;
+  const isAdmin = user?.role === "ADMIN";
+
+  // Un programme dépublié, ou d'un coach non approuvé, n'existe plus pour le public.
+  if ((!program.isPublished || program.coach.approvalStatus !== "APPROVED") && !isAdmin && !isOwner) {
+    return null;
+  }
   const subscription = user
     ? await prisma.subscription.findUnique({
         where: { subscriberId: user.id },
@@ -534,6 +554,18 @@ export async function getProgramPageData(programId: string) {
     unlockedMonths = 0; // aucun accès
   }
 
+  return { program, canAccess, unlockedMonths, subscriptionStartedAt };
+}
+
+export async function getProgramPageData(programId: string) {
+  const user = await getCurrentUser();
+  const access = await getProgramAccess(user, programId);
+
+  if (!access) {
+    return null;
+  }
+
+  const { program, canAccess, unlockedMonths, subscriptionStartedAt } = access;
   const coachSlug = program.coach.slug;
 
   const fullProgram = await prisma.program.findUnique({
@@ -544,14 +576,18 @@ export async function getProgramPageData(programId: string) {
           user: true,
         },
       },
-      workoutSessions: {
-        orderBy: { order: "asc" },
-        include: {
-          exerciseBlocks: {
+      // Le détail des séances n'est chargé que pour ceux qui ont accès au programme.
+      workoutSessions: canAccess
+        ? {
             orderBy: { order: "asc" },
-          },
-        },
-      },
+            include: {
+              exerciseBlocks: {
+                orderBy: { order: "asc" },
+              },
+            },
+          }
+        : { where: { id: { in: [] } }, include: { exerciseBlocks: true } },
+      _count: { select: { workoutSessions: true } },
     },
   });
 
@@ -612,9 +648,7 @@ export async function getProgramPageData(programId: string) {
 export async function getUserDashboardData(userId: string) {
   await reconcileSubscriptionFromStripe(userId);
 
-  const now = new Date();
-  const currentMonth = now.getMonth() + 1;
-  const currentYear = now.getFullYear();
+  const { month: currentMonth, year: currentYear } = getSelectionPeriod();
 
   const [subscriptions, recentPrograms, monthlySelections, currentMonthSelectionCount, user] = await Promise.all([
     prisma.subscription.findMany({

@@ -20,9 +20,8 @@ export default function SelectProgramButton({ programId, className, confirmMessa
     }
 
     setError(null);
-    const now = new Date();
     startTransition(async () => {
-      const result = await selectMonthlyProgramAction(programId, now.getMonth() + 1, now.getFullYear());
+      const result = await selectMonthlyProgramAction(programId);
       if (result.status === "error") {
         setError(result.message ?? "La sélection a échoué. Réessaie.");
       }

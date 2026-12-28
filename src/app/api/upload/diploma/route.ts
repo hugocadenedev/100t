@@ -1,15 +1,18 @@
-import { randomBytes } from "node:crypto";
-import { mkdir, writeFile } from "node:fs/promises";
-import path from "node:path";
-
 import { NextRequest, NextResponse } from "next/server";
 
-const ALLOWED_TYPES = ["application/pdf", "image/jpeg", "image/png", "image/webp"];
-const MAX_SIZE_BYTES = 5 * 1024 * 1024; // 5 MB
-const UPLOAD_DIR = path.join(process.cwd(), "public", "uploads", "diplomas");
-const PUBLIC_PREFIX = "/uploads/diplomas";
+import { clientIp, rateLimit } from "@/lib/rate-limit";
+import { detectImageExtension, isPdfBuffer, saveUpload } from "@/lib/storage";
 
+const MAX_SIZE_BYTES = 5 * 1024 * 1024; // 5 MB
+
+// Cette route reste ouverte sans connexion : le diplôme est envoyé pendant l'inscription coach,
+// avant que le compte existe. Elle est donc bornée : débit limité par adresse, type vérifié sur
+// le contenu réel du fichier, extension imposée, et stockage privé (lisible par l'admin uniquement).
 export async function POST(request: NextRequest) {
+  if (!rateLimit(`diploma:${clientIp(request.headers)}`, 10, 60 * 60 * 1000)) {
+    return NextResponse.json({ error: "Trop d'envois. Réessaie dans une heure." }, { status: 429 });
+  }
+
   const formData = await request.formData();
   const file = formData.get("file");
 
@@ -17,24 +20,20 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Fichier manquant." }, { status: 400 });
   }
 
-  if (!ALLOWED_TYPES.includes(file.type)) {
+  if (file.size > MAX_SIZE_BYTES) {
+    return NextResponse.json({ error: "Fichier trop lourd (max 5 Mo)." }, { status: 400 });
+  }
+
+  const buffer = Buffer.from(await file.arrayBuffer());
+  const extension = isPdfBuffer(buffer) ? "pdf" : detectImageExtension(buffer);
+
+  if (!extension) {
     return NextResponse.json(
       { error: "Format non supporté. Utilise PDF, JPG ou PNG." },
       { status: 400 },
     );
   }
 
-  if (file.size > MAX_SIZE_BYTES) {
-    return NextResponse.json({ error: "Fichier trop lourd (max 5 Mo)." }, { status: 400 });
-  }
-
-  const ext = file.name.split(".").pop()?.toLowerCase() ?? "pdf";
-  const fileName = `${randomBytes(12).toString("hex")}.${ext}`;
-  const filePath = path.join(UPLOAD_DIR, fileName);
-
-  await mkdir(UPLOAD_DIR, { recursive: true });
-  const buffer = Buffer.from(await file.arrayBuffer());
-  await writeFile(filePath, buffer);
-
-  return NextResponse.json({ url: `${PUBLIC_PREFIX}/${fileName}` });
+  const { url } = await saveUpload("diplomas", buffer, extension);
+  return NextResponse.json({ url });
 }

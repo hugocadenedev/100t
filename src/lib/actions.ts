@@ -1,7 +1,7 @@
 "use server";
 
 import { randomUUID } from "node:crypto";
-import { appendFile, copyFile, mkdir, unlink, writeFile } from "node:fs/promises";
+import { appendFile, mkdir } from "node:fs/promises";
 import path from "node:path";
 
 import { revalidatePath } from "next/cache";
@@ -37,7 +37,8 @@ import {
   type ActionState,
   workoutSessionSchema,
 } from "@/lib/validations";
-import { pickPublishedSubmission, slugify } from "@/lib/utils";
+import { getSelectionPeriod, pickPublishedSubmission, slugify } from "@/lib/utils";
+import { deleteUpload, duplicateUpload, isPdfBuffer, saveUpload } from "@/lib/storage";
 import { stripe } from "@/lib/stripe";
 import { getNutritionEbooks } from "@/lib/data";
 
@@ -194,14 +195,9 @@ function revalidateDeletedUserPaths(coachSlug?: string | null) {
   }
 }
 
-const PROGRAM_PDF_DIRECTORY = path.join(process.cwd(), "public", "uploads", "programs");
-const PROGRAM_PDF_PUBLIC_PREFIX = "/uploads/programs";
 const MAX_PROGRAM_PDF_BYTES = 10 * 1024 * 1024;
-// Dossier dédié, distinct de celui des PDF de programmes coach ("uploads/pdfs") : les deux dossiers
-// partageaient le même chemin auparavant, ce qui faisait que le scan automatique des ebooks nutrition
-// (ensureNutritionEbooksSeeded) transformait chaque PDF de programme coach en faux ebook nutrition.
-const NUTRITION_EBOOK_DIRECTORY = path.join(process.cwd(), "public", "uploads", "nutrition-ebooks");
-const NUTRITION_EBOOK_PUBLIC_PREFIX = "/uploads/nutrition-ebooks";
+// Les ebooks nutrition ont leur propre dossier, distinct des PDF de programmes coach ("uploads/pdfs") :
+// un dossier partagé faisait que le scan automatique des ebooks transformait chaque PDF coach en faux ebook.
 const MAX_NUTRITION_EBOOK_BYTES = 25 * 1024 * 1024;
 const CONTACT_MESSAGES_DIRECTORY = path.join(process.cwd(), "storage");
 const CONTACT_MESSAGES_FILE = path.join(CONTACT_MESSAGES_DIRECTORY, "contact-messages.jsonl");
@@ -212,10 +208,6 @@ const WELCOME_FROM_EMAIL = process.env.WELCOME_FROM_EMAIL;
 const APP_URL = process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
 
 let resendClient: Resend | null = null;
-
-function getPublicAssetAbsolutePath(publicPath: string) {
-  return path.join(process.cwd(), "public", ...publicPath.replace(/^\/+/, "").split("/"));
-}
 
 async function persistContactMessage(message: Record<string, string>) {
   await mkdir(CONTACT_MESSAGES_DIRECTORY, { recursive: true });
@@ -350,15 +342,12 @@ async function persistProgramPdf(file: File) {
     throw new Error("Le PDF dépasse la limite de 10 Mo.");
   }
 
-  await mkdir(PROGRAM_PDF_DIRECTORY, { recursive: true });
-
-  const storedFileName = `${Date.now()}-${randomUUID()}.pdf`;
-  const absolutePath = path.join(PROGRAM_PDF_DIRECTORY, storedFileName);
   const buffer = Buffer.from(await file.arrayBuffer());
+  if (!isPdfBuffer(buffer)) {
+    throw new Error("Le fichier n'est pas un PDF valide.");
+  }
 
-  await writeFile(absolutePath, buffer);
-
-  return `${PROGRAM_PDF_PUBLIC_PREFIX}/${storedFileName}`;
+  return (await saveUpload("programs", buffer, "pdf")).url;
 }
 
 async function persistNutritionEbookPdf(file: File) {
@@ -377,55 +366,26 @@ async function persistNutritionEbookPdf(file: File) {
     throw new Error("L'ebook dépasse la limite de 25 Mo.");
   }
 
-  await mkdir(NUTRITION_EBOOK_DIRECTORY, { recursive: true });
-
-  const storedFileName = `${Date.now()}-${randomUUID()}.pdf`;
-  const absolutePath = path.join(NUTRITION_EBOOK_DIRECTORY, storedFileName);
   const buffer = Buffer.from(await file.arrayBuffer());
+  if (!isPdfBuffer(buffer)) {
+    throw new Error("Le fichier ebook n'est pas un PDF valide.");
+  }
 
-  await writeFile(absolutePath, buffer);
-
-  return {
-    fileName: storedFileName,
-    fileUrl: `${NUTRITION_EBOOK_PUBLIC_PREFIX}/${storedFileName}`,
-  };
+  const saved = await saveUpload("nutrition-ebooks", buffer, "pdf");
+  return { fileName: saved.fileName, fileUrl: saved.url };
 }
 
+// Chaque suppression est limitée au dossier attendu : une URL forgée ne peut viser aucun autre fichier.
 async function deleteNutritionEbookFileIfPresent(fileUrl?: string | null) {
-  if (!fileUrl || !fileUrl.startsWith(NUTRITION_EBOOK_PUBLIC_PREFIX)) {
-    return;
-  }
-
-  try {
-    await unlink(getPublicAssetAbsolutePath(fileUrl));
-  } catch (error) {
-    if (!(error instanceof Error) || !("code" in error) || error.code !== "ENOENT") {
-      throw error;
-    }
-  }
+  await deleteUpload(fileUrl, ["nutrition-ebooks"]);
 }
 
 async function deleteNutritionEbookCoverIfPresent(imageUrl?: string | null) {
-  if (!imageUrl || !imageUrl.startsWith("/uploads/ebook-covers/")) return;
-  try {
-    await unlink(getPublicAssetAbsolutePath(imageUrl));
-  } catch (error) {
-    if (!(error instanceof Error) || !("code" in error) || error.code !== "ENOENT") throw error;
-  }
+  await deleteUpload(imageUrl, ["ebook-covers"]);
 }
 
 async function deleteProgramPdfIfPresent(pdfUrl?: string | null) {
-  if (!pdfUrl || !pdfUrl.startsWith(PROGRAM_PDF_PUBLIC_PREFIX)) {
-    return;
-  }
-
-  try {
-    await unlink(getPublicAssetAbsolutePath(pdfUrl));
-  } catch (error) {
-    if (!(error instanceof Error) || !("code" in error) || error.code !== "ENOENT") {
-      throw error;
-    }
-  }
+  await deleteUpload(pdfUrl, ["programs"]);
 }
 
 async function requireAdminUser() {
@@ -617,6 +577,7 @@ export async function loginAction(_: ActionState, formData: FormData): Promise<A
     include: {
       coachProfile: true,
     },
+    omit: { passwordHash: false },
   });
 
   if (!user) {
@@ -839,29 +800,10 @@ export async function subscribeToCoachAction(coachId: string): Promise<ActionSta
     };
   }
 
-  const currentPeriodEnd = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
-
-  await prisma.subscription.upsert({
-    where: { subscriberId: user.id },
-    update: {
-      coachId,
-      currentPeriodEnd,
-      cancelAtPeriodEnd: false,
-      pendingCoachId: null,
-    },
-    create: {
-      subscriberId: user.id,
-      coachId,
-      currentPeriodEnd,
-    },
-  });
-
-  revalidatePath(`/coach/${coach.slug}`);
-  revalidatePath("/tableau-de-bord");
-
+  // Aucun abonnement payé en cours : on ne crée jamais d'abonnement ici, le paiement passe par Stripe.
   return {
-    status: "success",
-    message: "Abonnement confirmé. Les programmes sont débloqués immédiatement.",
+    status: "error",
+    message: "Un abonnement actif est nécessaire pour choisir un coach. Choisis d'abord une offre sur la page Offres.",
   };
 }
 
@@ -1096,9 +1038,6 @@ export async function adminSaveNutritionEbookAction(_: ActionState, formData: Fo
     const description = String(formData.get("description") || "").trim();
     const eyebrow = normalizeOptionalString(String(formData.get("eyebrow") || ""));
     const sortOrder = Number(formData.get("sortOrder"));
-    const currentFileName = normalizeOptionalString(String(formData.get("currentFileName") || ""));
-    const currentFileUrl = normalizeOptionalString(String(formData.get("currentFileUrl") || ""));
-    const currentCoverImageUrl = normalizeOptionalString(String(formData.get("currentCoverImageUrl") || ""));
     const ebookFile = formData.get("ebookFile");
     const coverImageFile = formData.get("coverImageFile");
 
@@ -1114,16 +1053,25 @@ export async function adminSaveNutritionEbookAction(_: ActionState, formData: Fo
       return { status: "error", message: "L'ordre d'affichage est invalide." };
     }
 
-    let nextFileName = currentFileName;
-    let nextFileUrl = currentFileUrl;
-    let nextCoverImageUrl = currentCoverImageUrl;
+    // Les fichiers actuels viennent de la base, jamais du formulaire (valeurs falsifiables).
+    const existing = ebookId
+      ? await prisma.nutritionEbook.findUnique({
+          where: { id: ebookId },
+          select: { fileName: true, fileUrl: true, coverImageUrl: true },
+        })
+      : null;
 
-    if (ebookFile instanceof File && ebookFile.size > 0) {
-      const uploaded = await persistNutritionEbookPdf(ebookFile);
-      nextFileName = uploaded.fileName;
-      nextFileUrl = uploaded.fileUrl;
+    if (ebookId && !existing) {
+      return { status: "error", message: "Ebook introuvable." };
     }
 
+    const hasNewPdf = ebookFile instanceof File && ebookFile.size > 0;
+    if (!hasNewPdf && !existing) {
+      return { status: "error", message: "Ajoute un PDF pour cet ebook." };
+    }
+
+    let coverBuffer: Buffer | null = null;
+    let coverExtension = "jpg";
     if (coverImageFile instanceof File && coverImageFile.size > 0) {
       const allowedTypes = ["image/jpeg", "image/png", "image/webp"];
       if (!allowedTypes.includes(coverImageFile.type)) {
@@ -1132,28 +1080,21 @@ export async function adminSaveNutritionEbookAction(_: ActionState, formData: Fo
       if (coverImageFile.size > 8 * 1024 * 1024) {
         return { status: "error", message: "La couverture dépasse la limite de 8 Mo." };
       }
-      const extension = coverImageFile.type === "image/png" ? "png" : coverImageFile.type === "image/webp" ? "webp" : "jpg";
-      const storedName = `${Date.now()}-${randomUUID()}.${extension}`;
-      const coverPath = path.join(process.cwd(), "public", "uploads", "ebook-covers", storedName);
-      await mkdir(path.dirname(coverPath), { recursive: true });
-      await writeFile(coverPath, Buffer.from(await coverImageFile.arrayBuffer()));
-      nextCoverImageUrl = `/uploads/ebook-covers/${storedName}`;
+      coverExtension = coverImageFile.type === "image/png" ? "png" : coverImageFile.type === "image/webp" ? "webp" : "jpg";
+      coverBuffer = Buffer.from(await coverImageFile.arrayBuffer());
     }
 
-    if (!nextFileName || !nextFileUrl) {
-      return { status: "error", message: "Ajoute un PDF pour cet ebook." };
-    }
+    // Écritures sur disque seulement une fois toutes les vérifications passées.
+    const uploadedPdf = hasNewPdf ? await persistNutritionEbookPdf(ebookFile as File) : null;
+    const uploadedCoverUrl = coverBuffer ? (await saveUpload("ebook-covers", coverBuffer, coverExtension)).url : null;
+
+    const nextFileName = uploadedPdf?.fileName ?? existing!.fileName;
+    const nextFileUrl = uploadedPdf?.fileUrl ?? existing!.fileUrl;
+    const nextCoverImageUrl = uploadedCoverUrl ?? existing?.coverImageUrl ?? null;
+    const currentFileUrl = existing?.fileUrl ?? null;
+    const currentCoverImageUrl = existing?.coverImageUrl ?? null;
 
     if (ebookId) {
-      const existing = await prisma.nutritionEbook.findUnique({
-        where: { id: ebookId },
-        select: { fileUrl: true },
-      });
-
-      if (!existing) {
-        return { status: "error", message: "Ebook introuvable." };
-      }
-
       await prisma.nutritionEbook.update({
         where: { id: ebookId },
         data: {
@@ -2017,38 +1958,50 @@ export async function adminAssignCoachCategoryAction(coachId: string, formData: 
   revalidatePath("/coachs");
 }
 
-export async function selectMonthlyProgramAction(
-  programId: string,
-  month: number,
-  year: number,
-): Promise<ActionState> {
+class SelectionLimitError extends Error {}
+
+export async function selectMonthlyProgramAction(programId: string): Promise<ActionState> {
+  const user = await getCurrentUser();
+
+  if (!user) {
+    redirect("/connexion");
+  }
+
   try {
-    const user = await getCurrentUser();
-
-    if (!user) {
-      redirect("/connexion");
-    }
-
     if (user.role !== Role.USER) {
       return { status: "error", message: "Seuls les abonnés peuvent sélectionner un programme du mois." };
     }
 
+    // Le mois de sélection est toujours le mois en cours, calculé ici : jamais fourni par le navigateur.
+    const { month, year } = getSelectionPeriod();
+
     const program = await prisma.program.findUnique({
       where: { id: programId },
-      select: { coachId: true, isPublished: true },
+      select: { coachId: true, isPublished: true, coach: { select: { approvalStatus: true } } },
     });
 
-    if (!program || !program.isPublished) {
+    if (!program || !program.isPublished || program.coach.approvalStatus !== CoachApplicationStatus.APPROVED) {
       return { status: "error", message: "Programme introuvable." };
     }
 
     const subscription = await prisma.subscription.findUnique({
       where: { subscriberId: user.id },
-      select: { currentPeriodEnd: true, plan: true },
+      select: { currentPeriodEnd: true, plan: true, coachId: true },
     });
 
     if (!subscription || subscription.currentPeriodEnd <= new Date()) {
       return { status: "error", message: "Aucun abonnement actif. Abonne-toi à une offre sur /offres." };
+    }
+
+    if (!subscription.coachId) {
+      return { status: "error", message: "Choisis d'abord ton coach pour sélectionner ses programmes." };
+    }
+
+    if (subscription.coachId !== program.coachId) {
+      return {
+        status: "error",
+        message: "Ce programme appartient à un autre coach. Change de coach pour accéder à ses programmes.",
+      };
     }
 
     // Check monthly limit based on plan
@@ -2069,30 +2022,41 @@ export async function selectMonthlyProgramAction(
       };
     }
 
-    // Check if this program is already selected this month (idempotent)
-    const alreadySelected = await prisma.monthlyProgramSelection.findUnique({
-      where: { userId_programId_month_year: { userId: user.id, programId, month, year } },
-    });
+    const limitMessage = `Tu as atteint la limite de ${limit} programme${limit > 1 ? "s" : ""} par mois pour ton offre.`;
 
-    if (!alreadySelected) {
-      // Count how many different programs selected this month
-      const currentSelections = await prisma.monthlyProgramSelection.count({
+    // Insertion puis comptage dans la même transaction : deux sélections envoyées en même temps
+    // ne peuvent pas dépasser la limite (SQLite sérialise les écritures, la seconde voit la première).
+    const withinLimit = await prisma.$transaction(async (tx) => {
+      const alreadySelected = await tx.monthlyProgramSelection.findUnique({
+        where: { userId_programId_month_year: { userId: user.id, programId, month, year } },
+        select: { id: true },
+      });
+
+      if (alreadySelected) {
+        return true;
+      }
+
+      await tx.monthlyProgramSelection.create({
+        data: { userId: user.id, programId, month, year },
+      });
+
+      const selectionsThisMonth = await tx.monthlyProgramSelection.count({
         where: { userId: user.id, month, year },
       });
 
-      if (currentSelections >= limit) {
-        return {
-          status: "error",
-          message: `Tu as atteint la limite de ${limit} programme${limit > 1 ? "s" : ""} par mois pour ton offre.`,
-        };
+      if (selectionsThisMonth > limit) {
+        throw new SelectionLimitError(limitMessage);
       }
-    }
 
-    await prisma.monthlyProgramSelection.upsert({
-      where: { userId_programId_month_year: { userId: user.id, programId, month, year } },
-      update: {},
-      create: { userId: user.id, programId, month, year },
+      return true;
+    }).catch((error: unknown) => {
+      if (error instanceof SelectionLimitError) return false;
+      throw error;
     });
+
+    if (!withinLimit) {
+      return { status: "error", message: limitMessage };
+    }
 
     revalidatePath("/tableau-de-bord");
     revalidatePath(`/programmes/${programId}`);
@@ -2104,12 +2068,8 @@ export async function selectMonthlyProgramAction(
   }
 }
 
-const COVER_IMAGE_DIRECTORY = path.join(process.cwd(), "public", "uploads", "covers");
-const COVER_IMAGE_PUBLIC_PREFIX = "/uploads/covers";
 const MAX_COVER_IMAGE_BYTES = 10 * 1024 * 1024;
 
-const PDF_DIRECTORY = path.join(process.cwd(), "public", "uploads", "pdfs");
-const PDF_PUBLIC_PREFIX = "/uploads/pdfs";
 const MAX_PDF_BYTES = 190 * 1024 * 1024;
 
 async function persistPdf(file: File): Promise<string> {
@@ -2119,12 +2079,11 @@ async function persistPdf(file: File): Promise<string> {
   if (file.size > MAX_PDF_BYTES) {
     throw new Error("Le fichier PDF dépasse la limite de 190 Mo.");
   }
-  await mkdir(PDF_DIRECTORY, { recursive: true });
-  const storedFileName = `${Date.now()}-${randomUUID()}.pdf`;
-  const absolutePath = path.join(PDF_DIRECTORY, storedFileName);
   const buffer = Buffer.from(await file.arrayBuffer());
-  await writeFile(absolutePath, buffer);
-  return `${PDF_PUBLIC_PREFIX}/${storedFileName}`;
+  if (!isPdfBuffer(buffer)) {
+    throw new Error("Le fichier n'est pas un PDF valide.");
+  }
+  return (await saveUpload("pdfs", buffer, "pdf")).url;
 }
 
 async function persistCoverImage(file: File): Promise<string> {
@@ -2141,24 +2100,9 @@ async function persistCoverImage(file: File): Promise<string> {
   } catch {
     throw new Error("Format d'image non reconnu pour la couverture.");
   }
-  await mkdir(COVER_IMAGE_DIRECTORY, { recursive: true });
-  const storedFileName = `${Date.now()}-${randomUUID()}.webp`;
-  const absolutePath = path.join(COVER_IMAGE_DIRECTORY, storedFileName);
-  await writeFile(absolutePath, buffer);
-  return `${COVER_IMAGE_PUBLIC_PREFIX}/${storedFileName}`;
+  return (await saveUpload("covers", buffer, "webp")).url;
 }
 
-// Copie le fichier physique sous un nouveau nom : évite que deux enregistrements (ex. un dépôt cloné
-// et l'original) partagent le même fichier sur disque, ce qui casserait l'un des deux à la suppression de l'autre.
-async function duplicatePublicFile(publicUrl: string, directory: string, publicPrefix: string): Promise<string> {
-  const sourcePath = getPublicAssetAbsolutePath(publicUrl);
-  const ext = path.extname(sourcePath) || ".pdf";
-  const storedFileName = `${Date.now()}-${randomUUID()}${ext}`;
-  const destinationPath = path.join(directory, storedFileName);
-  await mkdir(directory, { recursive: true });
-  await copyFile(sourcePath, destinationPath);
-  return `${publicPrefix}/${storedFileName}`;
-}
 
 export async function submitProgramAction(_: ActionState, formData: FormData): Promise<ActionState> {
   try {
@@ -2263,7 +2207,7 @@ export async function submitProgramAction(_: ActionState, formData: FormData): P
         // que l'ancien, et la suppression de l'ancien dépôt casse les fichiers de la copie.
         const clonedCoverImageUrl =
           finalCoverImageUrl && finalCoverImageUrl === existing.coverImageUrl
-            ? await duplicatePublicFile(finalCoverImageUrl, COVER_IMAGE_DIRECTORY, COVER_IMAGE_PUBLIC_PREFIX)
+            ? await duplicateUpload(finalCoverImageUrl, ["covers"])
             : finalCoverImageUrl ?? null;
 
         const clonedSubmission = await prisma.programSubmission.create({
@@ -2283,7 +2227,11 @@ export async function submitProgramAction(_: ActionState, formData: FormData): P
             if (pdf.monthNumber === 1 && firstPdfUrl) {
               return { monthNumber: pdf.monthNumber, label: pdf.label, pdfUrl: firstPdfUrl };
             }
-            const duplicatedPdfUrl = await duplicatePublicFile(pdf.pdfUrl, PDF_DIRECTORY, PDF_PUBLIC_PREFIX);
+            // Copie le fichier sous un nouveau nom : le dépôt cloné et l'original ne partagent rien sur le disque.
+            const duplicatedPdfUrl = await duplicateUpload(pdf.pdfUrl, ["pdfs", "programs"]);
+            if (!duplicatedPdfUrl) {
+              throw new Error(`Le PDF du mois ${pdf.monthNumber} est invalide. Ré-importe-le.`);
+            }
             return { monthNumber: pdf.monthNumber, label: pdf.label, pdfUrl: duplicatedPdfUrl };
           }),
         );
@@ -2371,9 +2319,7 @@ export async function addSubmissionPdfAction(_: ActionState, formData: FormData)
     });
 
     if (previousPdf && previousPdf.pdfUrl !== pdfUrl) {
-      try {
-        await unlink(getPublicAssetAbsolutePath(previousPdf.pdfUrl));
-      } catch { /* ignore if file already gone */ }
+      await deleteUpload(previousPdf.pdfUrl, ["pdfs"]).catch(() => undefined);
     }
 
     revalidatePath("/coach-studio");
@@ -2406,10 +2352,7 @@ export async function removeSubmissionPdfAction(pdfId: string): Promise<void> {
   }
 
   // Remove physical file
-  try {
-    const absPath = getPublicAssetAbsolutePath(pdf.pdfUrl);
-    await unlink(absPath);
-  } catch { /* ignore if file already gone */ }
+  await deleteUpload(pdf.pdfUrl, ["pdfs"]).catch(() => undefined);
 
   revalidatePath("/coach-studio");
 }
@@ -2428,17 +2371,12 @@ export async function removeProgramSubmissionAction(submissionId: string): Promi
 
   await prisma.programSubmission.delete({ where: { id: submissionId } });
 
+  // Suppressions limitées aux dossiers attendus : une URL externe ou forgée n'efface rien.
   for (const pdf of submission.pdfs) {
-    try {
-      await unlink(getPublicAssetAbsolutePath(pdf.pdfUrl));
-    } catch { /* ignore if file already gone */ }
+    await deleteUpload(pdf.pdfUrl, ["pdfs"]).catch(() => undefined);
   }
 
-  if (submission.coverImageUrl) {
-    try {
-      await unlink(getPublicAssetAbsolutePath(submission.coverImageUrl));
-    } catch { /* ignore if file already gone */ }
-  }
+  await deleteUpload(submission.coverImageUrl, ["covers"]).catch(() => undefined);
 
   if (submission.linkedProgramId) {
     const program = await prisma.program.findFirst({

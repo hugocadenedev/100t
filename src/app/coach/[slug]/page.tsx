@@ -286,7 +286,7 @@ export default async function CoachPage({ params }: { params: Promise<{ slug: st
                           >
                             Ouvrir le programme
                           </Link>
-                        ) : hasActivePlatformSub ? (
+                        ) : hasActivePlatformSub && activeSubscription?.coachId === coach.id ? (
                           selectedProgramIds.has(program.id) ? (
                             // Already selected this month
                             <Link
@@ -390,7 +390,11 @@ export default async function CoachPage({ params }: { params: Promise<{ slug: st
                     <span className="h-2 w-2 rounded-full bg-[var(--accent)]" />
                     Abonnement actif
                   </div>
-                  <p className="text-sm text-black/62">Sélectionne un programme ci-dessus pour ce mois.</p>
+                  <p className="text-sm text-black/62">
+                    {activeSubscription?.coachId && activeSubscription.coachId !== coach.id
+                      ? "Tu suis un autre coach : change de coach pour sélectionner ses programmes."
+                      : "Sélectionne un programme ci-dessus pour ce mois."}
+                  </p>
                 </div>
                 <div className="flex h-11 w-11 items-center justify-center rounded-[14px] bg-[var(--accent)]/24 text-black">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} className="h-5 w-5">

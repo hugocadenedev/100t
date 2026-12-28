@@ -5,7 +5,10 @@ import { Readable } from "node:stream";
 
 import { NextRequest, NextResponse } from "next/server";
 
-const UPLOADS_DIRECTORY = path.join(process.cwd(), "public", "uploads");
+import { getCurrentUser } from "@/lib/auth";
+import { getProgramAccess } from "@/lib/data";
+import { prisma } from "@/lib/prisma";
+import { existingUploadPath, resolveUploadSegments, type ResolvedUpload } from "@/lib/storage";
 
 const CONTENT_TYPES: Record<string, string> = {
   ".jpeg": "image/jpeg",
@@ -16,15 +19,59 @@ const CONTENT_TYPES: Record<string, string> = {
   ".webp": "image/webp",
 };
 
-function resolveUploadPath(segments: string[]) {
-  const absolutePath = path.resolve(UPLOADS_DIRECTORY, ...segments);
-  const relativePath = path.relative(UPLOADS_DIRECTORY, absolutePath);
+type CurrentUser = Awaited<ReturnType<typeof getCurrentUser>>;
 
-  if (!segments.length || relativePath.startsWith("..") || path.isAbsolute(relativePath)) {
-    return null;
+/**
+ * Qui peut lire un fichier privé :
+ * - PDF de programme (pdfs, programs) : l'admin, le coach propriétaire, et l'abonné qui a accès
+ *   au programme, seulement pour les mois déjà débloqués ;
+ * - ebook nutrition : l'admin et l'abonné qui a choisi cet ebook ;
+ * - diplôme : l'admin et le coach à qui il appartient.
+ */
+async function canReadPrivateFile(user: CurrentUser, upload: ResolvedUpload) {
+  if (!user) return false;
+  if (user.role === "ADMIN") return true;
+
+  switch (upload.folder) {
+    case "diplomas":
+      return user.coachProfile?.diplomaFileUrl === upload.url;
+
+    case "nutrition-ebooks": {
+      const owner = await prisma.user.findFirst({
+        where: { id: user.id, nutritionEbook: { fileUrl: upload.url } },
+        select: { id: true },
+      });
+      return Boolean(owner);
+    }
+
+    case "pdfs": {
+      const monthlyPdfs = await prisma.submissionPdf.findMany({
+        where: { pdfUrl: upload.url },
+        select: { monthNumber: true, submission: { select: { coachId: true, linkedProgramId: true } } },
+      });
+      for (const pdf of monthlyPdfs) {
+        if (user.coachProfile?.id === pdf.submission.coachId) return true;
+        if (!pdf.submission.linkedProgramId) continue;
+        const access = await getProgramAccess(user, pdf.submission.linkedProgramId);
+        if (access?.canAccess && (access.unlockedMonths === null || pdf.monthNumber <= access.unlockedMonths)) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    case "programs": {
+      const programs = await prisma.program.findMany({ where: { pdfUrl: upload.url }, select: { id: true } });
+      for (const program of programs) {
+        const access = await getProgramAccess(user, program.id);
+        if (access?.canAccess) return true;
+      }
+      return false;
+    }
+
+    default:
+      return false;
   }
-
-  return absolutePath;
 }
 
 export async function GET(
@@ -32,8 +79,21 @@ export async function GET(
   { params }: { params: Promise<{ path: string[] }> },
 ) {
   const { path: segments } = await params;
-  const absolutePath = resolveUploadPath(segments);
+  const upload = resolveUploadSegments(segments);
 
+  if (!upload) {
+    return new NextResponse("Fichier introuvable.", { status: 404 });
+  }
+
+  if (upload.isPrivate) {
+    const user = await getCurrentUser();
+    if (!(await canReadPrivateFile(user, upload))) {
+      // Même réponse que pour un fichier absent : ne révèle pas qu'il existe.
+      return new NextResponse("Fichier introuvable.", { status: 404 });
+    }
+  }
+
+  const absolutePath = existingUploadPath(upload);
   if (!absolutePath) {
     return new NextResponse("Fichier introuvable.", { status: 404 });
   }
@@ -46,10 +106,12 @@ export async function GET(
 
     const contentType = CONTENT_TYPES[path.extname(absolutePath).toLowerCase()] ?? "application/octet-stream";
     const range = request.headers.get("range");
-    const commonHeaders = {
+    const commonHeaders: Record<string, string> = {
       "Accept-Ranges": "bytes",
       "Content-Type": contentType,
-      "Cache-Control": "public, max-age=3600",
+      // Un fichier privé ne doit jamais être gardé par un cache partagé (proxy, CDN).
+      "Cache-Control": upload.isPrivate ? "private, no-store" : "public, max-age=3600",
+      "X-Content-Type-Options": "nosniff",
     };
 
     if (range) {
